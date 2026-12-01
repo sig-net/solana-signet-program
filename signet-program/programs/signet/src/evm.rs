@@ -200,16 +200,16 @@
 //!     //    deployment, so the transaction's chain id does not go here.
 //!     let caip2_id = "eip155:1".to_string();
 //!
-//!     // 5. Pick the key's path. SigNet reserves `bidirectional/` for
-//!     //    bidirectional requests and refuses plain sign requests under it.
-//!     let path = "bidirectional/vault".to_string();
+//!     // 5. Pick the key's path. Any path is allowed: the key is derived under
+//!     //    the `bidirectional` purpose, which a plain sign request never reaches.
+//!     let path = "vault".to_string();
 //!
 //!     // 6. CPI to sign_bidirectional (source chain → destination chain)
 //!     sign_bidirectional(
 //!         cpi_ctx,
 //!         rlp_encoded,            // Transaction to execute on destination chain
 //!         caip2_id,               // Destination chain ID
-//!         1,                      // key_version (at least 1)
+//!         2,                      // key_version (must be 2)
 //!         path,                   // derivation path for user's key
 //!         "ECDSA".to_string(),    // algo
 //!         "".to_string(),         // dest (must be empty)
@@ -344,16 +344,16 @@
 //!
 //! # Response Signature Verification
 //!
-//! The response signature uses a **different derivation path** than the transaction signature:
+//! The response signature uses a **different key** than the transaction signature:
 //!
-//! | Signature | Derivation Path |
-//! |-----------|-----------------|
-//! | Transaction signature | User's `path` parameter |
-//! | Response signature | `"solana response key"` (hardcoded) |
+//! | Signature | Key purpose | Derived from |
+//! |-----------|-------------|--------------|
+//! | Transaction signature | `bidirectional` | Sender and the user's `path` parameter |
+//! | Response signature | `attestation` | Sender alone, with no path |
 //!
 //! This means you must derive the expected response public key using:
 //! ```text
-//! epsilon = derive_epsilon(key_version, sender, "solana response key")
+//! epsilon = keccak256("sig.network derivation:2:attestation:solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:" + sender) mod n
 //! response_pubkey = derive_key(mpc_root_pubkey, epsilon)
 //! response_address = keccak256(response_pubkey)[12..32]
 //! ```
