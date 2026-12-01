@@ -10,8 +10,11 @@ export class CryptoUtils {
     return BigInt(hash);
   }
 
-  /** Throws the MPC's refusal for a bidirectional request below or above key version 2. */
-  static assertBidirectionalKeyVersion(keyVersion: number): void {
+  /** Throws the MPC's refusal for a bidirectional request at any key version but 2. */
+  static assertBidirectionalKeyVersion(keyVersion: unknown): void {
+    if (typeof keyVersion !== 'number' || !Number.isInteger(keyVersion)) {
+      throw new Error(`key version ${String(keyVersion)} is not supported`);
+    }
     if (keyVersion < 2) {
       throw new Error(`key version ${keyVersion}: predates bidirectional keys`);
     }

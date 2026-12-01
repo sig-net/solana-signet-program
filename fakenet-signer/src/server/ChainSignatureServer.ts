@@ -40,7 +40,7 @@ const { getRequestIdRespond } = contracts.solana;
 import { EthereumMonitor } from '../modules/ethereum/EthereumMonitor';
 import { BitcoinMonitor } from '../modules/bitcoin/BitcoinMonitor';
 import {
-  deriveEpsilon,
+  deriveBidirectionalEpsilon,
   executedEvmRespondOutput,
   isEvmContractCall,
   OutputKind,
@@ -374,11 +374,21 @@ export class ChainSignatureServer {
    * the signet responder. The CLIENT broadcasts to the EVM chain. The MPC
    * monitors for the tx hash.
    *
-   * A request whose output schema the MPC cannot attest is dropped before
-   * signing, as the MPC drops it: no signature and no attestation.
+   * A request at a key version other than 2, or whose output schema the MPC
+   * cannot attest, is dropped before signing, as the MPC drops it: no
+   * signature and no attestation.
    */
   private async handleMidnightSigningRequest(request: MidnightSigningRequest) {
     if (!this.midnightMonitor) return;
+
+    try {
+      CryptoUtils.assertBidirectionalKeyVersion(request.keyVersion);
+    } catch (error) {
+      console.warn(
+        `Midnight: dropping request 0x${Buffer.from(request.requestId).toString('hex')}: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
+    }
 
     // Build the unsigned EVM transaction from contract-controlled calldata + gas params
     const unsignedTxBytes =
@@ -396,13 +406,8 @@ export class ChainSignatureServer {
       return;
     }
 
-    // Derive the signing key using the contract's path field as the derivation
-    // path. The path is 32 opaque bytes of the client contract's choosing,
-    // rendered as its verbatim full-width hex (getPathHex). The epsilon
-    // comes from the signet library (the v2 colon-separated scheme clients
-    // derive the expected signer with), so both sides agree by construction.
     const pathString = this.midnightMonitor.getPathHex(request);
-    const epsilon = deriveEpsilon(request.predecessor, pathString);
+    const epsilon = deriveBidirectionalEpsilon(request.predecessor, pathString);
     const derivedPrivateKey = CryptoUtils.deriveSigningKeyFromEpsilon(
       epsilon,
       this.config.mpcRootKey

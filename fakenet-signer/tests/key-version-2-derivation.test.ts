@@ -77,6 +77,14 @@ for (const row of REFUSALS) {
   });
 }
 
+test('a bidirectional request at a key version that is not an integer is refused', () => {
+  for (const keyVersion of [NaN, '2', 2.5, undefined]) {
+    assert.throws(() => CryptoUtils.assertBidirectionalKeyVersion(keyVersion), {
+      message: `key version ${String(keyVersion)} is not supported`,
+    });
+  }
+});
+
 test('a bidirectional request at key version 2 is accepted', () => {
   assert.doesNotThrow(() => CryptoUtils.assertBidirectionalKeyVersion(2));
 });
