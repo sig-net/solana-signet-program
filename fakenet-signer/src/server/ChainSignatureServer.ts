@@ -1398,13 +1398,23 @@ export class ChainSignatureServer {
     this.log(
       `🧾 SignBidirectional payload namespace=${namespace} caip2Id=${event.caip2Id} keyVersion=${event.keyVersion} path=${event.path} algo=${event.algo} dest=${event.dest} params=${event.params} sender=${event.sender.toString()}`
     );
-    this.log(`🔗 CryptoUtils: deriveSigningKey for bidirectional...`);
-    const derivedPrivateKey = await CryptoUtils.deriveSigningKey(
+    // A refused request is dropped: a throw would reach handleSignatureError, which retries it.
+    try {
+      CryptoUtils.assertBidirectionalKeyVersion(event.keyVersion);
+    } catch (error) {
+      console.warn(
+        `⛔ SignBidirectional refused: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
+    }
+    this.log(`🔗 CryptoUtils: deriveBidirectionalSigningKey...`);
+    const derivedPrivateKey = CryptoUtils.deriveBidirectionalSigningKey(
       event.path,
       event.sender.toString(),
-      this.config.mpcRootKey
+      this.config.mpcRootKey,
+      event.keyVersion
     );
-    this.log(`✓ CryptoUtils: deriveSigningKey done`);
+    this.log(`✓ CryptoUtils: deriveBidirectionalSigningKey done`);
 
     if (namespace === 'bip122') {
       await handleBitcoinBidirectional(
@@ -1441,13 +1451,13 @@ export class ChainSignatureServer {
 
     this.log(`🔑 Request ID: ${requestId}`);
 
-    this.log(`🔗 CryptoUtils: deriveSigningKey...`);
-    const derivedPrivateKey = await CryptoUtils.deriveSigningKey(
+    this.log(`🔗 CryptoUtils: derivePlainSigningKey...`);
+    const derivedPrivateKey = await CryptoUtils.derivePlainSigningKey(
       event.path,
       event.sender.toString(),
       this.config.mpcRootKey
     );
-    this.log(`✓ CryptoUtils: deriveSigningKey done`);
+    this.log(`✓ CryptoUtils: derivePlainSigningKey done`);
 
     this.log(`🔗 CryptoUtils: signMessage...`);
     const signature = await CryptoUtils.signMessage(

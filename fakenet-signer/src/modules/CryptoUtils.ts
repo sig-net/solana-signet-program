@@ -4,10 +4,37 @@ import { SignatureResponse } from '../types';
 import * as ecc from 'tiny-secp256k1';
 
 export class CryptoUtils {
-  static deriveEpsilon(requester: string, path: string): bigint {
+  static derivePlainEpsilon(requester: string, path: string): bigint {
     const derivationPath = `${CONFIG.EPSILON_DERIVATION_PREFIX}:${CONFIG.SOLANA_CAIP2_ID}:${requester}:${path}`;
     const hash = ethers.keccak256(ethers.toUtf8Bytes(derivationPath));
     return BigInt(hash);
+  }
+
+  /** Throws the MPC's refusal for a bidirectional request below or above key version 2. */
+  static assertBidirectionalKeyVersion(keyVersion: number): void {
+    if (keyVersion < 2) {
+      throw new Error(`key version ${keyVersion}: predates bidirectional keys`);
+    }
+    if (keyVersion > 2) {
+      throw new Error(`key version ${keyVersion} is not supported`);
+    }
+  }
+
+  static deriveBidirectionalEpsilon(sender: string, path: string): bigint {
+    return this.hashDerivationPath(
+      `${CONFIG.DERIVATION_PREFIX}:2:bidirectional:${CONFIG.SOLANA_CAIP2_ID}:${sender}:${path}`
+    );
+  }
+
+  static deriveAttestationEpsilon(sender: string): bigint {
+    return this.hashDerivationPath(
+      `${CONFIG.DERIVATION_PREFIX}:2:attestation:${CONFIG.SOLANA_CAIP2_ID}:${sender}`
+    );
+  }
+
+  private static hashDerivationPath(derivationPath: string): bigint {
+    const hash = ethers.keccak256(ethers.toUtf8Bytes(derivationPath));
+    return BigInt(hash) % BigInt(CONFIG.SECP256K1_N);
   }
 
   static deriveEpsilonWithChainId(
@@ -20,16 +47,39 @@ export class CryptoUtils {
     return BigInt(hash);
   }
 
-  static async deriveSigningKey(
+  static async derivePlainSigningKey(
     path: string,
     predecessor: string,
     basePrivateKey: string
   ): Promise<string> {
-    const epsilon = this.deriveEpsilon(predecessor, path);
+    const epsilon = this.derivePlainEpsilon(predecessor, path);
     const privateKeyBigInt = BigInt(basePrivateKey);
     const derivedPrivateKey =
       (privateKeyBigInt + epsilon) % BigInt(CONFIG.SECP256K1_N);
     return '0x' + derivedPrivateKey.toString(16).padStart(64, '0');
+  }
+
+  static deriveBidirectionalSigningKey(
+    path: string,
+    sender: string,
+    basePrivateKey: string,
+    keyVersion: number
+  ): string {
+    this.assertBidirectionalKeyVersion(keyVersion);
+    return this.deriveSigningKeyFromEpsilon(
+      this.deriveBidirectionalEpsilon(sender, path),
+      basePrivateKey
+    );
+  }
+
+  static deriveAttestationSigningKey(
+    sender: string,
+    basePrivateKey: string
+  ): string {
+    return this.deriveSigningKeyFromEpsilon(
+      this.deriveAttestationEpsilon(sender),
+      basePrivateKey
+    );
   }
 
   static async deriveSigningKeyWithChainId(
@@ -98,8 +148,7 @@ export class CryptoUtils {
     basePrivateKey: string,
     sender: string
   ): Promise<SignatureResponse> {
-    const derivedPrivateKey = await this.deriveSigningKey(
-      CONFIG.SOLANA_RESPOND_BIDIRECTIONAL_PATH,
+    const derivedPrivateKey = this.deriveAttestationSigningKey(
       sender,
       basePrivateKey
     );

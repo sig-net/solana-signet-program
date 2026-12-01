@@ -534,9 +534,21 @@ interface ServerConfig {
 ```typescript
 // Crypto utilities
 import { CryptoUtils } from 'fakenet-signer';
-await CryptoUtils.deriveSigningKey(path, predecessor, basePrivateKey);
+await CryptoUtils.derivePlainSigningKey(path, predecessor, basePrivateKey);
+CryptoUtils.deriveBidirectionalSigningKey(
+  path,
+  sender,
+  basePrivateKey,
+  keyVersion
+);
+CryptoUtils.deriveAttestationSigningKey(sender, basePrivateKey);
 await CryptoUtils.signMessage(msgHash, privateKeyHex);
-await CryptoUtils.signBidirectionalResponse(requestId, output, privateKey);
+await CryptoUtils.signBidirectionalResponse(
+  requestId,
+  output,
+  basePrivateKey,
+  sender
+);
 
 // Transaction processing
 import { EthereumTransactionProcessor } from 'fakenet-signer';
