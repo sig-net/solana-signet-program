@@ -375,9 +375,9 @@ Every response is posted to the signet responder (`@sig-net/midnight-responder`)
 
 ### Request signing
 
-A request is signed only if the MPC can attest its execution: its `outputDeserializationSchema` must be an ABI output schema whose every field is `bool`, `uint256`, `address` or `bytes1` to `bytes32` (`unsupportedEvmOutputFields` in `@sig-net/midnight`). A plain transfer (at most two bytes of input) returns nothing, so its schema must also be empty. A request naming any other type, a plain transfer whose schema declares return values, or a request whose schema cannot be read, is dropped before signing exactly as the MPC drops it: no signature and no attestation are ever posted, and the drop is logged with its reason.
+A request is signed only at key version 2: one at any other key version is dropped before signing, as the MPC drops it, and the drop is logged with the MPC's refusal (`key version N: predates bidirectional keys` below 2, `key version N is not supported` above 2 or for a value that is not an integer). A remaining request is signed only if the MPC can attest its execution: its `outputDeserializationSchema` must be an ABI output schema whose every field is `bool`, `uint256`, `address` or `bytes1` to `bytes32` (`unsupportedEvmOutputFields` in `@sig-net/midnight`). A plain transfer (at most two bytes of input) returns nothing, so its schema must also be empty. A request naming any other type, a plain transfer whose schema declares return values, or a request whose schema cannot be read, is dropped before signing exactly as the MPC drops it: no signature and no attestation are ever posted, and the drop is logged with its reason.
 
-For each remaining request the responder rebuilds the unsigned EVM transaction from the on-ledger, contract-controlled parameters, derives the signing key from the MPC root key using the requesting contract's address and the request's 32-byte path (the signet library's v2 epsilon derivation, so clients derive the same expected signer), signs it, and posts the ECDSA signature record on-chain via the signet responder's `respond` circuit. The client polls the responder's events for the signature and broadcasts the EVM transaction itself.
+For each remaining request the responder rebuilds the unsigned EVM transaction from the on-ledger, contract-controlled parameters, derives the key version 2 `bidirectional` key of the requesting contract's address and the request's 32-byte path from the MPC root key (`deriveBidirectionalEpsilon` in `@sig-net/midnight`, the derivation clients use for the expected signer), signs it, and posts the ECDSA signature record on-chain via the signet responder's `respond` circuit. The client polls the responder's events for the signature and broadcasts the EVM transaction itself.
 
 ### Attestation respond path
 
@@ -385,7 +385,7 @@ Unlike Solana, where the full serialized output travels on-chain in the `Respond
 
 1. After the EVM transaction reaches a finalised block, the responder reads a contract call's actual return data via `debug_traceTransaction` (callTracer, top call only: the same request the real MPC sends, which is why `EVM_RPC_URL` must point at a node with the debug namespace enabled) and reads the returned call frame by the MPC's rules (`evmTraceOutputFromCallFrame` in `@sig-net/midnight`). A plain transfer (at most two bytes of input) is not traced. A frame reporting an `error` is refused and retried, and repeated refusals leave the request unanswered. An unsupported trace method stops monitoring and logs the required RPC capability. On Midnight this also leaves the request unanswered, since no execution output can be attested.
 2. The attested bytes are `executedEvmRespondOutput` (`@sig-net/midnight`, abi-serde) over the request's `outputDeserializationSchema` alone, the MPC's own rule for a Midnight respond output. A contract call's return data is ABI-decoded per that schema and Borsh-serialised as the struct the schema derives (`deriveRespondSchema`): one member per field in schema order, a `bool` as one byte, a `uint256` carried whole as 32 little-endian bytes (the ABI word reversed, which a settle circuit narrows in-circuit with `checkedTruncationU128`), an `address` as its 20 bytes and `bytesN` as its N bytes. The schema and the return data must agree: a plain transfer, or a call that returned nothing, attests an EMPTY output under an empty schema, while return data under an empty schema or none under a non-empty one is refused and leaves the request unanswered. The request record's `respondSerializationSchema` field is reserved and empty on Midnight. The result is the exact unpadded byte string clients recompute at claim time.
-3. The responder computes the output hash `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` and the attestation digest `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `blockHeight` is the finalised EVM block holding the transaction and `outputKind` is `executed`, and ECDSA-signs the digest with the per-caller response key (derived from the MPC root key and the requesting contract's address on the fixed "midnight response key" path). The digest, the kind, the height, the output width, the output hash and the signature are posted on-chain via `respondBidirectional`. The output itself never travels on-chain.
+3. The responder computes the output hash `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` and the attestation digest `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `blockHeight` is the finalised EVM block holding the transaction and `outputKind` is `executed`, and ECDSA-signs the digest with the key version 2 `attestation` key of the requesting contract's address, derived from the MPC root key. The digest, the kind, the height, the output width, the output hash and the signature are posted on-chain via `respondBidirectional`. The output itself never travels on-chain.
 4. A failed execution is attested the same way over an EMPTY output: a revert under the `failed` kind at the reverted transaction's block, a replacement under the `unviable` kind at the block that took the transaction's nonce. A replacement is attested only as the MPC attests it: the nonce is taken by a sibling, another transaction this responder signed (broadcast or not) from the same account at the same nonce over different unsigned bytes, mined after the request was signed. A nonce taken any other way leaves the request unanswered. The kind and height ride on the posted event, so a client settles a refund on the verified kind at width 0.
 
 Clients obtain the output bytes off-chain (recomputed from the mined transaction's trace, or downloaded from the output cache below), recompute the digest, and verify the posted signature against the response public key their contract pinned at initialisation.
@@ -421,7 +421,7 @@ Parses Solana CPI events emitted via Anchor's `emit_cpi!` macro:
 
 Handles cryptographic operations:
 
-- **Epsilon Derivation**: `epsilon = keccak256(prefix, chain_id, requester, path)`
+- **Epsilon Derivation**: for plain requests, `epsilon = keccak256(prefix, chain_id, requester, path)`. A bidirectional request is signed with the key version 2 `bidirectional` key of its sender and path and attested with the key version 2 `attestation` key of its sender, and one at another key version is dropped with the MPC's refusal
 - **Key Derivation**: `derived_key = (root_key + epsilon) % secp256k1_n`
 - **Signature Formatting**: Converts ECDSA signatures to Solana format
 
@@ -710,7 +710,7 @@ interface SignatureRequestedEvent {
 ```
 1. Discover the request via the signet signer's notification events (indexer poll)
 2. Resolve it to an authenticated SignBidirectionalEvent from the requester's ledger
-3. Derive the signing key from the requesting contract + path (v2 epsilon derivation)
+3. Drop the request unless it is at key version 2, then derive the key version 2 bidirectional key from the requesting contract + path
 4. Sign the EVM transaction, post the signature record to the signet responder (respond circuit)
 5. Client broadcasts the EVM transaction, and the server monitors it
 6. On success:
@@ -719,7 +719,7 @@ interface SignatureRequestedEvent {
    - Sign the attestation digest
      upgradeFromTransient(transientHash([HashDomain.attestationDigest, request_id, block_height, output_kind, output_length, output_hash])),
      where output_hash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serialized_output]))
-     with the per-caller response key
+     with the requesting contract's key version 2 attestation key
    - Post the respondBidirectional record (request id, block height, output kind, output width, output hash, digest, signature) on-chain
 7. On error:
    - Attest an EMPTY output the same way: kind `failed` at the reverted transaction's block, or
