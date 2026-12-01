@@ -378,10 +378,10 @@ export class EthereumMonitor {
   }
 
   /**
-   * The decoded output map the Borsh responders (Solana, Substrate)
-   * serialise: a contract call's return data ABI-decoded per the output
-   * deserialisation schema, or the non-contract-call marker their
-   * serialiser fills with schema defaults. Midnight responds from
+   * The decoded output map the Solana Borsh responder serialises: a
+   * contract call's return data ABI-decoded per the output deserialisation
+   * schema, or the non-contract-call marker its serialiser fills with
+   * schema defaults. Midnight responds from
    * {@link EvmExecution} itself.
    */
   private static decodeTransactionOutput(

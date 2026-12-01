@@ -19,20 +19,6 @@ export interface SubstrateSignatureRequest {
   params: string;
 }
 
-export interface SubstrateBidirectionalRequest {
-  sender: string;
-  serializedTransaction: Uint8Array;
-  caip2Id: string;
-  keyVersion: number;
-  deposit: string;
-  path: string;
-  algo: string;
-  dest: string;
-  params: string;
-  outputDeserializationSchema: Uint8Array;
-  respondSerializationSchema: Uint8Array;
-}
-
 export class SubstrateMonitor {
   private api: ApiPromise | null = null;
   private wsProvider: WsProvider;
@@ -73,26 +59,6 @@ export class SubstrateMonitor {
       reject(error);
       throw error;
     }
-  }
-
-  private stripScalePrefix(data: Uint8Array): Uint8Array {
-    const first = data[0];
-    if (first === undefined) return data;
-
-    const mode = first & 0b11; // Check last 2 bits for mode
-
-    if (mode === 0) {
-      // Single-byte compact (0-63)
-      return data.slice(1);
-    } else if (mode === 1) {
-      // Two-byte compact (64-16383)
-      return data.slice(2);
-    } else if (mode === 2) {
-      // Four-byte compact (16384-1073741823)
-      return data.slice(4);
-    }
-
-    return data; // mode 3 = big-integer, unsupported
   }
 
   async connect(): Promise<void> {
@@ -198,109 +164,9 @@ export class SubstrateMonitor {
     });
   }
 
-  async sendRespondBidirectional(
-    requestId: Uint8Array,
-    serializedOutput: Uint8Array,
-    signature: any,
-    maxRetries: number = 3
-  ) {
-    const api = this.api;
-    const keypair = this.keypair;
-    if (!api) throw new Error('Not connected to Substrate');
-    if (!keypair) throw new Error('No keypair available for signing');
-
-    // Queue this transaction to prevent nonce conflicts
-    return this.queueTransaction(async () => {
-      let attempt = 0;
-
-      while (attempt <= maxRetries) {
-        try {
-          const respondBidirectional = api.tx.signet?.respondBidirectional;
-          if (!respondBidirectional) {
-            throw new Error(
-              'signet.respondBidirectional extrinsic unavailable'
-            );
-          }
-          const tx = respondBidirectional(
-            Array.from(requestId),
-            Array.from(serializedOutput),
-            signature
-          );
-
-          // Wait for the transaction to be included in a block (not just submitted)
-          return await new Promise((resolve, reject) => {
-            tx.signAndSend(keypair, (result: any) => {
-              const { status, dispatchError, events } = result;
-              if (status.isInBlock) {
-                console.log('✅ Bidirectional response sent to Substrate!');
-                console.log('  Transaction hash:', status.asInBlock.toHex());
-                console.log('  Request ID:', u8aToHex(requestId));
-
-                if (dispatchError) {
-                  if (dispatchError.isModule && this.api) {
-                    const decoded = this.api.registry.findMetaError(
-                      dispatchError.asModule
-                    );
-                    console.error(
-                      `❌ Dispatch error: ${decoded.section}.${decoded.name}: ${decoded.docs.join(' ')}`
-                    );
-                    reject(new Error(`${decoded.section}.${decoded.name}`));
-                  } else {
-                    console.error(
-                      '❌ Dispatch error:',
-                      dispatchError.toString()
-                    );
-                    reject(new Error(dispatchError.toString()));
-                  }
-                  return;
-                }
-
-                // Log emitted events
-                events.forEach(({ event }: any) => {
-                  if (event.section === 'signet') {
-                    console.log(`  📨 Event: signet.${event.method}`);
-                  }
-                });
-
-                resolve(status.asInBlock);
-              } else if (
-                status.isDropped ||
-                status.isInvalid ||
-                status.isUsurped
-              ) {
-                console.error(
-                  `❌ Transaction failed with status: ${status.type}`
-                );
-                reject(new Error(`Transaction ${status.type}`));
-              }
-            }).catch(reject);
-          });
-        } catch (error: any) {
-          const errorStr = error?.message || String(error);
-          // Retry on stale nonce errors
-          if (errorStr.includes('stale') && attempt < maxRetries) {
-            attempt++;
-            console.log(
-              `⚠️ Stale nonce detected, retrying (attempt ${attempt}/${maxRetries})...`
-            );
-            await new Promise((r) => setTimeout(r, 2000)); // Wait 2 seconds before retry
-            continue;
-          }
-          console.error('❌ Failed to send bidirectional response:', error);
-          throw error;
-        }
-      }
-      throw new Error('Max retries exceeded for sendRespondBidirectional');
-    });
-  }
-
   async subscribeToEvents(handlers: {
     onSignatureRequested?: (event: SubstrateSignatureRequest) => Promise<void>;
-    onSignBidirectional?: (
-      event: SubstrateBidirectionalRequest
-    ) => Promise<void>;
     onSignatureResponded?: (event: any) => Promise<void>;
-    onRespondBidirectional?: (event: any) => Promise<void>;
   }) {
     if (!this.api) throw new Error('Not connected to Substrate');
 
@@ -346,50 +212,6 @@ export class SubstrateMonitor {
               }
               break;
 
-            case 'SignBidirectionalRequested':
-              if (handlers.onSignBidirectional) {
-                const [
-                  sender,
-                  serializedTx,
-                  caip2Id,
-                  keyVersion,
-                  deposit,
-                  path,
-                  algo,
-                  dest,
-                  params,
-                  outputSchema,
-                  respondSchema,
-                ] = event.data as unknown as any[];
-
-                const request: SubstrateBidirectionalRequest = {
-                  sender: sender.toString(),
-                  serializedTransaction: this.stripScalePrefix(
-                    new Uint8Array((serializedTx as any).toU8a())
-                  ),
-                  caip2Id: new TextDecoder().decode(
-                    this.stripScalePrefix(
-                      new Uint8Array((caip2Id as any).toU8a())
-                    )
-                  ),
-                  keyVersion: (keyVersion as any).toNumber(),
-                  deposit: deposit.toString(),
-                  path: path.toString(),
-                  algo: algo.toString(),
-                  dest: dest.toString(),
-                  params: params.toString(),
-                  outputDeserializationSchema: this.stripScalePrefix(
-                    new Uint8Array((outputSchema as any).toU8a())
-                  ),
-                  respondSerializationSchema: this.stripScalePrefix(
-                    new Uint8Array((respondSchema as any).toU8a())
-                  ),
-                };
-
-                await handlers.onSignBidirectional(request);
-              }
-              break;
-
             case 'SignatureResponded':
               if (handlers.onSignatureResponded) {
                 const [requestId, responder, signature] =
@@ -399,23 +221,6 @@ export class SubstrateMonitor {
                     new Uint8Array((requestId as any).toU8a())
                   ),
                   responder: responder.toString(),
-                  signature: signature.toJSON(),
-                });
-              }
-              break;
-
-            case 'RespondBidirectionalEvent':
-              if (handlers.onRespondBidirectional) {
-                const [requestId, responder, serializedOutput, signature] =
-                  event.data as unknown as any[];
-                await handlers.onRespondBidirectional({
-                  requestId: u8aToHex(
-                    new Uint8Array((requestId as any).toU8a())
-                  ),
-                  responder: responder.toString(),
-                  serializedOutput: new Uint8Array(
-                    (serializedOutput as any).toU8a()
-                  ),
                   signature: signature.toJSON(),
                 });
               }

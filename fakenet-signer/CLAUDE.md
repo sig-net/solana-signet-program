@@ -26,7 +26,7 @@ yarn release:patch      # Patch bump, build, publish
 
 ## Architecture
 
-This is a multi-chain signature orchestrator for Solana and Midnight. It listens for signature requests on the source chain (Solana CPI events, or the Midnight signet signer's notification events), executes transactions on target chains (Ethereum, Bitcoin), monitors completion, and returns results to the source chain. The respond shapes differ: Solana's `RespondBidirectionalEvent` carries the full serialized output on-chain, while Midnight's carries the attestation without the output (the request id, the destination block height, the output kind, the output's byte width, the output's Poseidon `transientHash` hash, the `transientHash` digest over those, and the MPC's ECDSA signature over that digest), so Midnight clients obtain the output bytes themselves (recomputed from the trace, or downloaded from the output cache this server simulates), recompute the digest and verify the posted signature over them.
+This is a multi-chain signature orchestrator for Solana and Midnight. It listens for signature requests on the source chain (Solana CPI events, or the Midnight signet signer's notification events), executes transactions on target chains (Ethereum, Bitcoin), monitors completion, and returns results to the source chain. The respond shapes differ: Solana's `RespondBidirectionalEvent` carries the full serialized output on-chain, while Midnight's carries the attestation without the output (the request id, the destination block height, the output kind, the output's byte width, the output's Poseidon `transientHash` hash, the `transientHash` digest over those, and the MPC's ECDSA signature over that digest), so Midnight clients obtain the output bytes themselves (recomputed from the trace, or downloaded from the output cache this server simulates), recompute the digest and verify the posted signature over them. It also answers plain signature requests from a Substrate signet pallet (`SubstrateMonitor`) with the signature alone.
 
 ### Core Flow
 
@@ -44,7 +44,7 @@ This is a multi-chain signature orchestrator for Solana and Midnight. It listens
 | CpiEventParser               | `src/events/`                       | Parses Anchor CPI events from Solana logs                                                                                                                                                |
 | EthereumTransactionProcessor | `src/modules/ethereum/`             | Signs EIP-1559 and Legacy transactions                                                                                                                                                   |
 | BitcoinTransactionProcessor  | `src/modules/bitcoin/`              | Builds PSBT signing plans                                                                                                                                                                |
-| Output serialization         | `src/server/` + `@sig-net/midnight` | Borsh for Solana and Substrate over the decoded output (ChainSignatureServer), `executedEvmRespondOutput` for Midnight over the traced execution (abi-serde)                             |
+| Output serialization         | `src/server/` + `@sig-net/midnight` | Borsh for Solana over the decoded output (ChainSignatureServer), `executedEvmRespondOutput` for Midnight over the traced execution (abi-serde)                                           |
 | MidnightMonitor              | `src/modules/`                      | Polls the Midnight signet signer's notification events for requests, signs, and posts signatures and attestations (sender-scoped response key) to the signet responder                   |
 | OutputCache                  | `src/server/`                       | In-memory twin of the MPC's output cache bucket: each Midnight attestation's exact bytes, stored before posting and served under the bucket's layout (a convenience, never an authority) |
 | Bitcoin Adapters             | `src/adapters/`                     | Unified interface for Bitcoin RPC (regtest) and mempool.space API (testnet)                                                                                                              |
@@ -107,8 +107,8 @@ consumed. The real MPC (`resolve_replaced_siblings` and
 attests Unviable only when a watched sibling takes the nonce: another
 transaction it signed from the same account at the same nonce, over
 different unsigned bytes, mined after the request was signed. Any other
-consumer gets no Midnight attestation at all, and Failed for Solana and
-Substrate (the fakenet's signed error response). So:
+consumer gets no Midnight attestation at all, and Failed for Solana (the
+fakenet's signed error response). So:
 
 - Never refuse to sign a request because its nonce is already spent: the
   MPC signs whatever nonce a request declares.
