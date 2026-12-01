@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/fakenet-signer.svg)](https://www.npmjs.com/package/fakenet-signer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Multi-chain signature orchestrator that bridges blockchain networks through MPC-based chain signatures. Listens for signature requests on a source chain (Solana CPI events, the Midnight signet signer's notification events, or a Substrate signet pallet), executes transactions on target chains (Ethereum, Bitcoin), monitors their completion, and returns results back to the source chain.
+Multi-chain signature orchestrator that bridges blockchain networks through MPC-based chain signatures. Listens for signature requests on a source chain (Solana CPI events, the Midnight signet signer's notification events, or a Substrate signet pallet). Bidirectional requests from Solana and Midnight are executed on target chains (Ethereum, Bitcoin), monitored to completion, and answered on the source chain. Substrate requests are plain signature requests, answered with the signature.
 
 ## Features
 
@@ -438,10 +438,10 @@ Signs and prepares transactions:
 Monitors Ethereum transaction lifecycle:
 
 - Waits for receipts to reach the finalised destination height
-- Signs every EVM request whatever its nonce, as the MPC does. A nonce already spent at the finalised signing block leaves a Midnight request unanswered and gets a Solana or Substrate request the signed error response
+- Signs every EVM request whatever its nonce, as the MPC does. A nonce already spent at the finalised signing block leaves a Midnight request unanswered and gets a Solana request the signed error response
 - Bounds replacement lookup to blocks after the signing block. The RPC must retain account state over that interval, so long-pending requests can still require archive access
 - Records every transaction it signs, broadcast or not, so a request whose nonce a sibling takes (another signed transaction from the same account at the same nonce, over different unsigned bytes) resolves as replaced at the sibling's block
-- Resolves any other consumer of the nonce as the MPC does: no attestation for Midnight, the signed error response for Solana and Substrate
+- Resolves any other consumer of the nonce as the MPC does: no attestation for Midnight, the signed error response for Solana
 - Detects: pending, success, reverted, replaced states
 - Extracts return values from contract calls
 - Provider caching for efficiency
@@ -482,7 +482,7 @@ The in-memory twin of the MPC's output cache bucket: the Midnight monitor stores
 
 Handled inside `ChainSignatureServer`, per source chain:
 
-- **Borsh**: Solana and Substrate responses, the decoded output encoded against the request's respond schema
+- **Borsh**: Solana responses, the decoded output encoded against the request's respond schema
 - **Packed respond bytes**: Midnight responses, built from the traced execution and the output schema by `executedEvmRespondOutput` in `@sig-net/midnight` (abi-serde)
 
 ## API Reference
@@ -515,7 +515,7 @@ interface ServerConfig {
   backfillBatchSize?: number; // Solana backfill batch size
   backfillMaxBatchSize?: number; // Solana backfill batch cap
   lastBackfillSignature?: string; // Solana backfill cursor
-  substrateWsUrl?: string; // Substrate node WS URL, enables the Substrate leg
+  substrateWsUrl?: string; // Substrate node WS URL, enables Substrate plain signing
   midnightNetworkId?: string; // Midnight network id (default 'undeployed')
   midnightIndexerUrl?: string; // Midnight indexer GraphQL URL (required for the Midnight leg)
   midnightIndexerWsUrl?: string; // Indexer WS URL (derived from midnightIndexerUrl when unset)
@@ -776,7 +776,7 @@ Loaded from the repo-root `.env` (or the process environment) and validated at s
 | `DISABLE_SOLANA`                      | no                            | `true` or `1` skips the entire Solana leg, for Midnight-only runs                                                                                |
 | `VERBOSE`                             | no                            | `true` enables detailed logging                                                                                                                  |
 | `BITCOIN_NETWORK`                     | no (default `testnet`)        | `regtest` (Bitcoin Core RPC) or `testnet` (mempool.space testnet4 API)                                                                           |
-| `SUBSTRATE_WS_URL`                    | no                            | Substrate node WebSocket URL, enables the Substrate (signet pallet) leg                                                                          |
+| `SUBSTRATE_WS_URL`                    | no                            | Substrate node WebSocket URL, enables Substrate (signet pallet) plain signing                                                                    |
 | `MIDNIGHT_NETWORK_ID`                 | no (default `undeployed`)     | Midnight network id                                                                                                                              |
 | `MIDNIGHT_INDEXER_URL`                | for the Midnight leg          | Midnight indexer GraphQL URL. The Midnight leg starts only when this and both contract addresses are set                                         |
 | `MIDNIGHT_INDEXER_WS_URL`             | no                            | Indexer GraphQL WebSocket URL, derived from `MIDNIGHT_INDEXER_URL` (http to ws) when unset                                                       |

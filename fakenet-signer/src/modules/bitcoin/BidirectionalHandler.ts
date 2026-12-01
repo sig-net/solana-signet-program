@@ -55,7 +55,7 @@ export async function handleBitcoinBidirectional(
  *  - For each PSBT input, derives a deterministic request ID by hashing the
  *    explorer-facing txid bytes concatenated with the input index (u32 LE) and
  *    signs the corresponding sighash with the single MPC-derived private key.
- *  - Streams every signature back via the signature sender (Solana or Substrate),
+ *  - Streams every signature back via the signature sender to Solana,
  *    logging `{ txid, inputIndex, requestId }` for traceability.
  *  - The external client finalizes/broadcasts the PSBT; the server only signs
  *    and monitors until {@link handleCompletedTransaction} /
