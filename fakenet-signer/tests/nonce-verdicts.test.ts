@@ -8,7 +8,6 @@ import {
   MidnightMonitor,
   type MidnightSigningRequest,
 } from '../src/modules/MidnightMonitor';
-import { SubstrateMonitor } from '../src/modules/SubstrateMonitor';
 import { ChainSignatureServer } from '../src/server/ChainSignatureServer';
 import {
   TransactionFailureReason,
@@ -138,7 +137,7 @@ const REQUEST: MidnightSigningRequest = {
   },
   calldata: { words: [] },
   caip2Id: 'eip155:1',
-  keyVersion: 0,
+  keyVersion: 2,
   path: new Uint8Array(32),
   algo: 'ecdsa',
   dest: 'ethereum',
@@ -224,7 +223,7 @@ const EVENT: SignBidirectionalEvent = {
   sender: 'unused',
   serializedTransaction: REQUEST_TX,
   caip2Id: 'eip155:1',
-  keyVersion: 0,
+  keyVersion: 2,
   path: 'path',
   algo: 'ecdsa',
   dest: 'ethereum',
@@ -240,7 +239,7 @@ const DERIVED_KEY = '0x' + '44'.repeat(32);
 // The Borsh error response: the 0xdeadbeef prefix and Borsh `{ error: true }`.
 const ERROR_RESPONSE = '0xdeadbeef01';
 
-// For Solana and Substrate the MPC answers Failed whatever takes the nonce:
+// For Solana the MPC answers Failed whatever takes the nonce:
 // a sibling at its block, any other consumer at the block that noticed it.
 // Both reach the same signed error response.
 for (const row of [
@@ -299,27 +298,31 @@ for (const row of [
     );
   });
 
-  test(`polkadot signs, then answers ${row.name} with the error response`, async (t) => {
+  test(`solana signs, then answers ${row.name} with the error response`, async (t) => {
     mockChain(t, row);
-    t.mock.method(
-      SubstrateMonitor.prototype,
-      'sendSignatureResponse',
-      async () => {}
-    );
     const responses: string[] = [];
-    t.mock.method(
-      SubstrateMonitor.prototype,
-      'sendRespondBidirectional',
-      async (_requestId: Uint8Array, serializedOutput: Uint8Array) => {
-        responses.push(ethers.hexlify(serializedOutput));
-      }
-    );
+    const rpc = (onSend?: () => void) => ({
+      accounts: () => ({
+        rpc: async () => {
+          onSend?.();
+          return 'tx';
+        },
+      }),
+    });
     const server = new ChainSignatureServer(CONFIG);
-    // Built without its constructor, the monitor opens no websocket.
-    server['substrateMonitor'] = Object.create(
-      SubstrateMonitor.prototype
-    ) as SubstrateMonitor;
-    const context = server['getSubstrateBidirectionalContext']();
+    // A stand-in for the Solana program: records each bidirectional response.
+    server['connection'] = {} as never;
+    server['wallet'] = { publicKey: 'responder' } as never;
+    server['program'] = {
+      methods: {
+        respond: () => rpc(),
+        respondBidirectional: (
+          _requestId: number[],
+          serializedOutput: Buffer
+        ) => rpc(() => responses.push(ethers.hexlify(serializedOutput))),
+      },
+    } as never;
+    const context = server['getBidirectionalContext']();
 
     await handleEthereumBidirectional(EVENT, context, DERIVED_KEY);
     if (row.takenBySibling) {

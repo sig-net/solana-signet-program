@@ -258,7 +258,7 @@ const REQUEST: MidnightSigningRequest = {
   },
   calldata: { words: [] },
   caip2Id: 'eip155:1',
-  keyVersion: 0,
+  keyVersion: 2,
   path: new Uint8Array(32),
   algo: 'ecdsa',
   dest: 'ethereum',
