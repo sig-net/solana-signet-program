@@ -10,7 +10,7 @@ import {
 export const LATEST_MPC_KEY_VERSION = 1n;
 
 const ETHEREUM_EXECUTION_DEST = 'eip155:1';
-const TRON_EXECUTION_DEST = 'tron:mainnet';
+const TRON_EXECUTION_DEST = 'tron:728126428';
 
 const RESPONSE_KEY_PATH = (() => {
   const path = new Uint8Array(32);
