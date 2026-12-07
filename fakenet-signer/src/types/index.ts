@@ -192,18 +192,18 @@ interface PendingTransactionBase {
 
 /**
  * A pending transaction whose source chain receives the output Borsh-encoded
- * on-chain (Solana and Substrate), so the request's respond schema rides
+ * on-chain (Solana), so the request's respond schema rides
  * along to encode it with.
  */
 export interface BorshRespondPendingTransaction extends PendingTransactionBase {
   /** Chain the request originated from, where the response is posted. */
-  source: 'solana' | 'polkadot';
+  source: 'solana';
 
   /**
    * Schema for re-encoding the decoded output into the respond payload,
    * carried verbatim from `SignBidirectionalEvent.respondSerializationSchema`
    * (the MPC's `BidirectionalTx.respond_serialization_schema`). Only the
-   * schema is carried, never a format: the format is Borsh for both sources.
+   * schema is carried, never a format: the format is Borsh.
    */
   respondSerializationSchema: Buffer | number[];
 }

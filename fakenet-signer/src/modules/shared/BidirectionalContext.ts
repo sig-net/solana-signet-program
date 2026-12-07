@@ -5,12 +5,12 @@ import type {
 } from '../../types';
 
 /**
- * Context passed to bidirectional handlers for both Solana and Substrate.
+ * Context passed to the Solana bidirectional handlers.
  * Contains chain-agnostic dependencies and a signature sender abstraction.
  */
 export interface BidirectionalHandlerContext {
   /**
-   * Chain-agnostic signature sender (Solana program or Substrate monitor).
+   * Signature sender to the Solana program.
    * Implementations wrap the underlying RPC in the server's timeout guard.
    * Returns a transaction reference when the source chain provides one.
    */
@@ -24,6 +24,6 @@ export interface BidirectionalHandlerContext {
   config: ServerConfig;
   pendingTransactions: Map<string, PendingTransaction>;
 
-  /** Source chain: 'solana' or 'polkadot' */
-  source: 'solana' | 'polkadot';
+  /** Source chain, recorded on each pending transaction. */
+  source: 'solana';
 }
