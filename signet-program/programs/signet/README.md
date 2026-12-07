@@ -132,28 +132,32 @@ user_pubkey = derive_key(mpc_root_pubkey, epsilon)
 // Address format is chain-specific (see destination chain guides)
 ```
 
-### Reserved path prefix
+### Key purposes
 
-A plain `sign` request and a `sign_bidirectional` request derive the same key
-for the same sender, path and key version. A plain `sign` request could then get
-a transaction signed that uses up a bidirectional request's nonce, and the
-bidirectional request would never be answered.
+At key version 2 the MPC derives each key under a purpose, which is part of the
+derivation path string:
 
-To prevent this, the MPC reserves the path prefix `bidirectional/`.
-`sign_bidirectional` requests must use a path that starts with it, and plain
-`sign` requests under it are refused. Nodes currently accept bidirectional
-requests outside the prefix with a warning, and will refuse them in a later
-release.
+```text
+plain:         sig.network derivation:2:plain:{caip2}:{sender}:{path}
+bidirectional: sig.network derivation:2:bidirectional:{caip2}:{sender}:{path}
+attestation:   sig.network derivation:2:attestation:{caip2}:{sender}
+epsilon = keccak256(derivation_path) mod n
+```
+
+`{caip2}` is the chain the request comes from (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`
+for this program). A `sign` request derives its key under the `plain` purpose and
+a `sign_bidirectional` request under the `bidirectional` purpose, so the two never
+share a key for any path, and a plain request can never spend a bidirectional
+request's nonce. `sign_bidirectional` accepts any path, and requires key version 2:
+the MPC refuses bidirectional requests at any other key version.
 
 ## Response Signature Verification
 
-The `respond_bidirectional` response is signed using a **special derivation path**:
+The `respond_bidirectional` response is signed with the sender's **attestation
+key**, derived under the `attestation` purpose from the sender alone, with no path:
 
 ```text
-const RESPONSE_DERIVATION_PATH: &str = "solana response key";
-
-// Response epsilon derivation:
-epsilon = derive_epsilon(key_version, sender_pubkey, "solana response key")
+epsilon = keccak256("sig.network derivation:2:attestation:solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:" + sender) mod n
 response_pubkey = derive_key(mpc_root_pubkey, epsilon)
 ```
 
@@ -166,7 +170,7 @@ message_hash = keccak256(request_id || serialized_output)
 To verify the response signature, clients must:
 
 1. Recover the public key from the signature using `secp256k1_recover`
-2. Derive the expected response public key using the `"solana response key"` path
+2. Derive the expected response public key, the sender's attestation key
 3. Compare the recovered public key with the expected response public key
 
 ## Security Considerations

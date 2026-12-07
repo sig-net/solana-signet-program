@@ -3,13 +3,13 @@
 [![npm version](https://img.shields.io/npm/v/fakenet-signer.svg)](https://www.npmjs.com/package/fakenet-signer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Multi-chain signature orchestrator that bridges blockchain networks through MPC-based chain signatures. Listens for signature requests on a source chain (Solana CPI events, the Midnight signet contract's notification events, or a Substrate signet pallet), executes transactions on target chains (Ethereum, Bitcoin), monitors their completion, and returns results back to the source chain.
+Multi-chain signature orchestrator that bridges blockchain networks through MPC-based chain signatures. Listens for signature requests on a source chain (Solana CPI events, the Midnight signet signer's notification events, or a Substrate signet pallet). Bidirectional requests from Solana and Midnight are executed on target chains (Ethereum, Bitcoin), monitored to completion, and answered on the source chain. Substrate requests are plain signature requests, answered with the signature.
 
 ## Features
 
 - 🔐 **MPC-Based Key Derivation** - Hierarchical deterministic key derivation from a single root key
 - 🌉 **Multi-Chain Support** - Execute transactions on Ethereum (EIP-1559 & Legacy) and Bitcoin (PSBT), with extensible architecture for more chains
-- 🌙 **Midnight Support**: Polls the signet contract's notification events, signs requests with per-contract derived keys, and posts signatures and respond-bidirectional attestations to the signet responder
+- 🌙 **Midnight Support**: Polls the signet signer's notification events, signs requests with per-contract derived keys, and posts signatures and respond-bidirectional attestations to the signet responder
 - ₿ **Bitcoin Adapters** - Unified interface for Bitcoin operations with mempool.space API and Bitcoin Core RPC support
 - 📡 **Event-Driven Architecture** - Subscribes to Solana CPI events for real-time request processing
 - ⚡ **Transaction Monitoring** - Intelligent polling with exponential backoff for transaction confirmation
@@ -365,19 +365,19 @@ See [GitHub](https://github.com/Pessina/bitcoin-regtest) for detailed documentat
 
 ## Midnight
 
-The server can act as the MPC responder for Midnight signet contracts. The leg starts when `MIDNIGHT_INDEXER_URL`, `MIDNIGHT_SIGNET_CONTRACT_ADDRESS` and `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS` are all set (see the environment variable reference below), and it can run alone by setting `DISABLE_SOLANA=true`.
+The server can act as the MPC responder for Midnight signet contracts. The leg starts when `MIDNIGHT_INDEXER_URL`, `MIDNIGHT_SIGNER_CONTRACT_ADDRESS` and `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS` are all set (see the environment variable reference below), and it can run alone by setting `DISABLE_SOLANA=true`.
 
 ### Request discovery
 
-Discovery needs only the central signet contract's address. The responder polls that contract's notification events through the Midnight GraphQL indexer (the server's `SignetRequestFeed`, `src/modules/midnight/signet-request-feed.ts`): every requester contract emits a notification through it naming the ledger field where its request map lives, and the feed resolves each notification to an authenticated `SignBidirectionalEvent` read from the requester's own ledger. Forged or not-yet-indexed notifications are dropped and retried, so no requester contract list, compiled caller contract, or ZK keys are needed to read state. The feed dedupes requests in memory only, so after a restart it serves every notified request again: posting twice is acceptable, missing a request is not.
+Discovery needs only the central signet signer's address. The responder polls that contract's notification events through the Midnight GraphQL indexer (the server's `SignetRequestFeed`, `src/modules/midnight/signet-request-feed.ts`): every requester contract emits a notification through it naming the ledger field where its request map lives, and the feed resolves each notification to an authenticated `SignBidirectionalEvent` read from the requester's own ledger. Forged or not-yet-indexed notifications are dropped and retried, so no requester contract list, compiled caller contract, or ZK keys are needed to read state. The feed dedupes requests in memory only, so after a restart it serves every notified request again: posting twice is acceptable, missing a request is not.
 
-Every response is posted to the signet responder (`@sig-net/midnight-responder`), a separate contract whose `respond` and `respondBidirectional` circuits prove much faster than the singleton's. The responder joins it through midnight-js with the zk keys that package ships, and clients read the responses from its events.
+Every response is posted to the signet responder (`@sig-net/midnight-responder`), a separate contract whose `respond` and `respondBidirectional` circuits prove much faster than the signet signer's. The responder joins it through midnight-js with the zk keys that package ships, and clients read the responses from its events.
 
 ### Request signing
 
-A request is signed only if the MPC can attest its execution: its `outputDeserializationSchema` must be an ABI output schema whose every field is `bool`, `uint256`, `address` or `bytes1` to `bytes32` (`unsupportedEvmOutputFields` in `@sig-net/midnight`). A plain transfer (at most two bytes of input) returns nothing, so its schema must also be empty. A request naming any other type, a plain transfer whose schema declares return values, or a request whose schema cannot be read, is dropped before signing exactly as the MPC drops it: no signature and no attestation are ever posted, and the drop is logged with its reason.
+A request is signed only at key version 2: one at any other key version is dropped before signing, as the MPC drops it, and the drop is logged with the MPC's refusal (`key version N: predates bidirectional keys` below 2, `key version N is not supported` above 2 or for a value that is not an integer). A remaining request is signed only if the MPC can attest its execution: its `outputDeserializationSchema` must be an ABI output schema whose every field is `bool`, `uint256`, `address` or `bytes1` to `bytes32` (`unsupportedEvmOutputFields` in `@sig-net/midnight`). A plain transfer (at most two bytes of input) returns nothing, so its schema must also be empty. A request naming any other type, a plain transfer whose schema declares return values, or a request whose schema cannot be read, is dropped before signing exactly as the MPC drops it: no signature and no attestation are ever posted, and the drop is logged with its reason.
 
-For each remaining request the responder rebuilds the unsigned EVM transaction from the on-ledger, contract-controlled parameters, derives the signing key from the MPC root key using the requesting contract's address and the request's 32-byte path (the signet library's v2 epsilon derivation, so clients derive the same expected signer), signs it, and posts the ECDSA signature record on-chain via the signet responder's `respond` circuit. The client polls the responder's events for the signature and broadcasts the EVM transaction itself.
+For each remaining request the responder rebuilds the unsigned EVM transaction from the on-ledger, contract-controlled parameters, derives the key version 2 `bidirectional` key of the requesting contract's address and the request's 32-byte path from the MPC root key (`deriveBidirectionalEpsilon` in `@sig-net/midnight`, the derivation clients use for the expected signer), signs it, and posts the ECDSA signature record on-chain via the signet responder's `respond` circuit. The client polls the responder's events for the signature and broadcasts the EVM transaction itself.
 
 ### Attestation respond path
 
@@ -385,14 +385,14 @@ Unlike Solana, where the full serialized output travels on-chain in the `Respond
 
 1. After the EVM transaction reaches a finalised block, the responder reads a contract call's actual return data via `debug_traceTransaction` (callTracer, top call only: the same request the real MPC sends, which is why `EVM_RPC_URL` must point at a node with the debug namespace enabled) and reads the returned call frame by the MPC's rules (`evmTraceOutputFromCallFrame` in `@sig-net/midnight`). A plain transfer (at most two bytes of input) is not traced. A frame reporting an `error` is refused and retried, and repeated refusals leave the request unanswered. An unsupported trace method stops monitoring and logs the required RPC capability. On Midnight this also leaves the request unanswered, since no execution output can be attested.
 2. The attested bytes are `executedEvmRespondOutput` (`@sig-net/midnight`, abi-serde) over the request's `outputDeserializationSchema` alone, the MPC's own rule for a Midnight respond output. A contract call's return data is ABI-decoded per that schema and Borsh-serialised as the struct the schema derives (`deriveRespondSchema`): one member per field in schema order, a `bool` as one byte, a `uint256` carried whole as 32 little-endian bytes (the ABI word reversed, which a settle circuit narrows in-circuit with `checkedTruncationU128`), an `address` as its 20 bytes and `bytesN` as its N bytes. The schema and the return data must agree: a plain transfer, or a call that returned nothing, attests an EMPTY output under an empty schema, while return data under an empty schema or none under a non-empty one is refused and leaves the request unanswered. The request record's `respondSerializationSchema` field is reserved and empty on Midnight. The result is the exact unpadded byte string clients recompute at claim time.
-3. The responder computes the output hash `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` and the attestation digest `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `blockHeight` is the finalised EVM block holding the transaction and `outputKind` is `executed`, and ECDSA-signs the digest with the per-caller response key (derived from the MPC root key and the requesting contract's address on the fixed "midnight response key" path). The digest, the kind, the height, the output width, the output hash and the signature are posted on-chain via `respondBidirectional`. The output itself never travels on-chain.
+3. The responder computes the output hash `outputHash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serializedOutput]))` and the attestation digest `upgradeFromTransient(transientHash([HashDomain.attestationDigest, requestId, blockHeight, outputKind, serializedOutputLength, outputHash]))`, where `blockHeight` is the finalised EVM block holding the transaction and `outputKind` is `executed`, and ECDSA-signs the digest with the key version 2 `attestation` key of the requesting contract's address, derived from the MPC root key. The digest, the kind, the height, the output width, the output hash and the signature are posted on-chain via `respondBidirectional`. The output itself never travels on-chain.
 4. A failed execution is attested the same way over an EMPTY output: a revert under the `failed` kind at the reverted transaction's block, a replacement under the `unviable` kind at the block that took the transaction's nonce. A replacement is attested only as the MPC attests it: the nonce is taken by a sibling, another transaction this responder signed (broadcast or not) from the same account at the same nonce over different unsigned bytes, mined after the request was signed. A nonce taken any other way leaves the request unanswered. The kind and height ride on the posted event, so a client settles a refund on the verified kind at width 0.
 
 Clients obtain the output bytes off-chain (recomputed from the mined transaction's trace, or downloaded from the output cache below), recompute the digest, and verify the posted signature against the response public key their contract pinned at initialisation.
 
 ### The output cache
 
-The real MPC, when configured with output storage, uploads the exact bytes each attestation commits to into a public bucket before it posts the attestation, one object per request under `<prefix>/<networkId>/<signetContractAddress>/<requestId>.bin`. The fakenet simulates that bucket in memory and serves it over HTTP on `OUTPUT_CACHE_PORT` (default 3040) under `OUTPUT_CACHE_PREFIX` (default `v1/fakenet`): `GET /v1/fakenet/<networkId>/<signetContractAddress>/<requestId>.bin` answers the raw bytes as `application/octet-stream`, and 404 while the responder has not attested the request yet. A failed or unviable execution stores an empty object, exactly what its attestation commits to.
+The real MPC, when configured with output storage, uploads the exact bytes each attestation commits to into a public bucket before it posts the attestation, one object per request under `<prefix>/<networkId>/<signerContractAddress>/<requestId>.bin`. The fakenet simulates that bucket in memory and serves it over HTTP on `OUTPUT_CACHE_PORT` (default 3040) under `OUTPUT_CACHE_PREFIX` (default `v1/fakenet`): `GET /v1/fakenet/<networkId>/<signerContractAddress>/<requestId>.bin` answers the raw bytes as `application/octet-stream`, and 404 while the responder has not attested the request yet. A failed or unviable execution stores an empty object, exactly what its attestation commits to.
 
 Point a client's `MpcOutputCacheReader` (`@sig-net/midnight`) at `http://<host>:3040/v1/fakenet` and it reads the fakenet exactly as it reads a real MPC's bucket. The cache is a CONVENIENCE, never an authority: the bytes are unauthenticated, and a client must verify the MPC's posted signature over them before trusting them.
 
@@ -421,7 +421,7 @@ Parses Solana CPI events emitted via Anchor's `emit_cpi!` macro:
 
 Handles cryptographic operations:
 
-- **Epsilon Derivation**: `epsilon = keccak256(prefix, chain_id, requester, path)`
+- **Epsilon Derivation**: for plain requests, `epsilon = keccak256(prefix, chain_id, requester, path)`. A bidirectional request is signed with the key version 2 `bidirectional` key of its sender and path and attested with the key version 2 `attestation` key of its sender, and one at another key version is dropped with the MPC's refusal
 - **Key Derivation**: `derived_key = (root_key + epsilon) % secp256k1_n`
 - **Signature Formatting**: Converts ECDSA signatures to Solana format
 
@@ -438,10 +438,10 @@ Signs and prepares transactions:
 Monitors Ethereum transaction lifecycle:
 
 - Waits for receipts to reach the finalised destination height
-- Signs every EVM request whatever its nonce, as the MPC does. A nonce already spent at the finalised signing block leaves a Midnight request unanswered and gets a Solana or Substrate request the signed error response
+- Signs every EVM request whatever its nonce, as the MPC does. A nonce already spent at the finalised signing block leaves a Midnight request unanswered and gets a Solana request the signed error response
 - Bounds replacement lookup to blocks after the signing block. The RPC must retain account state over that interval, so long-pending requests can still require archive access
 - Records every transaction it signs, broadcast or not, so a request whose nonce a sibling takes (another signed transaction from the same account at the same nonce, over different unsigned bytes) resolves as replaced at the sibling's block
-- Resolves any other consumer of the nonce as the MPC does: no attestation for Midnight, the signed error response for Solana and Substrate
+- Resolves any other consumer of the nonce as the MPC does: no attestation for Midnight, the signed error response for Solana
 - Detects: pending, success, reverted, replaced states
 - Extracts return values from contract calls
 - Provider caching for efficiency
@@ -469,7 +469,7 @@ Monitors Bitcoin transaction lifecycle:
 
 Runs the Midnight leg end to end:
 
-- Polls the signet contract's notification events via the GraphQL indexer
+- Polls the signet signer's notification events via the GraphQL indexer
 - Resolves notifications to authenticated requests from each requester's ledger
 - Posts signature responses and respond-bidirectional attestations to the signet responder
 - Serialises all contract writes behind a single queue (the private-state store is single-writer)
@@ -482,7 +482,7 @@ The in-memory twin of the MPC's output cache bucket: the Midnight monitor stores
 
 Handled inside `ChainSignatureServer`, per source chain:
 
-- **Borsh**: Solana and Substrate responses, the decoded output encoded against the request's respond schema
+- **Borsh**: Solana responses, the decoded output encoded against the request's respond schema
 - **Packed respond bytes**: Midnight responses, built from the traced execution and the output schema by `executedEvmRespondOutput` in `@sig-net/midnight` (abi-serde)
 
 ## API Reference
@@ -515,13 +515,13 @@ interface ServerConfig {
   backfillBatchSize?: number; // Solana backfill batch size
   backfillMaxBatchSize?: number; // Solana backfill batch cap
   lastBackfillSignature?: string; // Solana backfill cursor
-  substrateWsUrl?: string; // Substrate node WS URL, enables the Substrate leg
+  substrateWsUrl?: string; // Substrate node WS URL, enables Substrate plain signing
   midnightNetworkId?: string; // Midnight network id (default 'undeployed')
   midnightIndexerUrl?: string; // Midnight indexer GraphQL URL (required for the Midnight leg)
   midnightIndexerWsUrl?: string; // Indexer WS URL (derived from midnightIndexerUrl when unset)
   midnightNodeUrl?: string; // Midnight node RPC URL (default http://localhost:9944)
   midnightProofServerUrl?: string; // Proof server URL (default http://localhost:6300)
-  midnightSignetContractAddress?: string; // Deployed signet contract (required for the Midnight leg)
+  midnightSignerContractAddress?: string; // Deployed signet signer (required for the Midnight leg)
   midnightResponderContractAddress?: string; // Deployed signet responder (required for the Midnight leg)
   midnightWalletSeed?: string; // Responder wallet seed (defaults to the genesis account seed)
   outputCachePort?: number; // output cache simulation port (default 3040)
@@ -534,9 +534,21 @@ interface ServerConfig {
 ```typescript
 // Crypto utilities
 import { CryptoUtils } from 'fakenet-signer';
-await CryptoUtils.deriveSigningKey(path, predecessor, basePrivateKey);
+await CryptoUtils.derivePlainSigningKey(path, predecessor, basePrivateKey);
+CryptoUtils.deriveBidirectionalSigningKey(
+  path,
+  sender,
+  basePrivateKey,
+  keyVersion
+);
+CryptoUtils.deriveAttestationSigningKey(sender, basePrivateKey);
 await CryptoUtils.signMessage(msgHash, privateKeyHex);
-await CryptoUtils.signBidirectionalResponse(requestId, output, privateKey);
+await CryptoUtils.signBidirectionalResponse(
+  requestId,
+  output,
+  basePrivateKey,
+  sender
+);
 
 // Transaction processing
 import { EthereumTransactionProcessor } from 'fakenet-signer';
@@ -696,9 +708,9 @@ interface SignatureRequestedEvent {
 ### Bidirectional Sign & Respond (Midnight)
 
 ```
-1. Discover the request via the signet contract's notification events (indexer poll)
+1. Discover the request via the signet signer's notification events (indexer poll)
 2. Resolve it to an authenticated SignBidirectionalEvent from the requester's ledger
-3. Derive the signing key from the requesting contract + path (v2 epsilon derivation)
+3. Drop the request unless it is at key version 2, then derive the key version 2 bidirectional key from the requesting contract + path
 4. Sign the EVM transaction, post the signature record to the signet responder (respond circuit)
 5. Client broadcasts the EVM transaction, and the server monitors it
 6. On success:
@@ -707,7 +719,7 @@ interface SignatureRequestedEvent {
    - Sign the attestation digest
      upgradeFromTransient(transientHash([HashDomain.attestationDigest, request_id, block_height, output_kind, output_length, output_hash])),
      where output_hash = upgradeFromTransient(transientHash([HashDomain.attestedOutput, serialized_output]))
-     with the per-caller response key
+     with the requesting contract's key version 2 attestation key
    - Post the respondBidirectional record (request id, block height, output kind, output width, output hash, digest, signature) on-chain
 7. On error:
    - Attest an EMPTY output the same way: kind `failed` at the reverted transaction's block, or
@@ -764,13 +776,13 @@ Loaded from the repo-root `.env` (or the process environment) and validated at s
 | `DISABLE_SOLANA`                      | no                            | `true` or `1` skips the entire Solana leg, for Midnight-only runs                                                                                |
 | `VERBOSE`                             | no                            | `true` enables detailed logging                                                                                                                  |
 | `BITCOIN_NETWORK`                     | no (default `testnet`)        | `regtest` (Bitcoin Core RPC) or `testnet` (mempool.space testnet4 API)                                                                           |
-| `SUBSTRATE_WS_URL`                    | no                            | Substrate node WebSocket URL, enables the Substrate (signet pallet) leg                                                                          |
+| `SUBSTRATE_WS_URL`                    | no                            | Substrate node WebSocket URL, enables Substrate (signet pallet) plain signing                                                                    |
 | `MIDNIGHT_NETWORK_ID`                 | no (default `undeployed`)     | Midnight network id                                                                                                                              |
 | `MIDNIGHT_INDEXER_URL`                | for the Midnight leg          | Midnight indexer GraphQL URL. The Midnight leg starts only when this and both contract addresses are set                                         |
 | `MIDNIGHT_INDEXER_WS_URL`             | no                            | Indexer GraphQL WebSocket URL, derived from `MIDNIGHT_INDEXER_URL` (http to ws) when unset                                                       |
 | `MIDNIGHT_NODE_URL`                   | no (default `localhost:9944`) | Midnight node RPC URL                                                                                                                            |
 | `MIDNIGHT_PROOF_SERVER_URL`           | no (default `localhost:6300`) | Midnight proof server URL                                                                                                                        |
-| `MIDNIGHT_SIGNET_CONTRACT_ADDRESS`    | for the Midnight leg          | Address of the deployed central signet contract whose notification events the responder polls                                                    |
+| `MIDNIGHT_SIGNER_CONTRACT_ADDRESS`    | for the Midnight leg          | Address of the deployed central signet signer whose notification events the responder polls                                                      |
 | `MIDNIGHT_RESPONDER_CONTRACT_ADDRESS` | for the Midnight leg          | Address of the deployed signet responder the responses are posted to                                                                             |
 | `MIDNIGHT_WALLET_SEED`                | no (default genesis seed)     | Seed of the Midnight wallet the responder posts responses from                                                                                   |
 | `OUTPUT_CACHE_PORT`                   | no (default `3040`)           | TCP port the output cache simulation is served on                                                                                                |
@@ -839,7 +851,7 @@ docker run --rm \
   -e EVM_RPC_URL=http://host.docker.internal:8545 \
   -e DISABLE_SOLANA=true \
   -e MIDNIGHT_INDEXER_URL=http://host.docker.internal:8088/api/v3/graphql \
-  -e MIDNIGHT_SIGNET_CONTRACT_ADDRESS=0200... \
+  -e MIDNIGHT_SIGNER_CONTRACT_ADDRESS=0200... \
   -e MIDNIGHT_RESPONDER_CONTRACT_ADDRESS=0200... \
   -p 3040:3040 \
   ghcr.io/sig-net/fakenet:latest
@@ -856,7 +868,7 @@ services:
       EVM_RPC_URL: 'http://anvil:8545'
       DISABLE_SOLANA: 'true'
       MIDNIGHT_INDEXER_URL: 'http://indexer:8088/api/v3/graphql'
-      MIDNIGHT_SIGNET_CONTRACT_ADDRESS: '0200...'
+      MIDNIGHT_SIGNER_CONTRACT_ADDRESS: '0200...'
       MIDNIGHT_RESPONDER_CONTRACT_ADDRESS: '0200...'
     ports:
       - '3040:3040'

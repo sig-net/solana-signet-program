@@ -30,7 +30,7 @@ export interface ServerConfig {
   midnightIndexerWsUrl?: string;
   midnightNodeUrl?: string;
   midnightProofServerUrl?: string;
-  midnightSignetContractAddress?: string;
+  midnightSignerContractAddress?: string;
   midnightResponderContractAddress?: string;
   midnightWalletSeed?: string;
   /** TCP port the output cache simulation is served on (default 3040). */
@@ -77,7 +77,7 @@ export const serverConfigSchema = z
     midnightIndexerWsUrl: z.string().optional(),
     midnightNodeUrl: z.string().optional(),
     midnightProofServerUrl: z.string().optional(),
-    midnightSignetContractAddress: z.string().optional(),
+    midnightSignerContractAddress: z.string().optional(),
     midnightResponderContractAddress: z.string().optional(),
     midnightWalletSeed: z.string().optional(),
     outputCachePort: z.number().int().positive().optional(),
@@ -192,18 +192,18 @@ interface PendingTransactionBase {
 
 /**
  * A pending transaction whose source chain receives the output Borsh-encoded
- * on-chain (Solana and Substrate), so the request's respond schema rides
+ * on-chain (Solana), so the request's respond schema rides
  * along to encode it with.
  */
 export interface BorshRespondPendingTransaction extends PendingTransactionBase {
   /** Chain the request originated from, where the response is posted. */
-  source: 'solana' | 'polkadot';
+  source: 'solana';
 
   /**
    * Schema for re-encoding the decoded output into the respond payload,
    * carried verbatim from `SignBidirectionalEvent.respondSerializationSchema`
    * (the MPC's `BidirectionalTx.respond_serialization_schema`). Only the
-   * schema is carried, never a format: the format is Borsh for both sources.
+   * schema is carried, never a format: the format is Borsh.
    */
   respondSerializationSchema: Buffer | number[];
 }

@@ -18,7 +18,7 @@ const CONFIG: ServerConfig = {
   isDevnet: false,
   bitcoinNetwork: 'regtest',
   midnightIndexerUrl: 'http://unused.invalid',
-  midnightSignetContractAddress: 'unused',
+  midnightSignerContractAddress: 'unused',
   midnightResponderContractAddress: 'unused',
 };
 const ADDRESS = '0x' + '11'.repeat(20);
@@ -258,7 +258,7 @@ const REQUEST: MidnightSigningRequest = {
   },
   calldata: { words: [] },
   caip2Id: 'eip155:1',
-  keyVersion: 0,
+  keyVersion: 2,
   path: new Uint8Array(32),
   algo: 'ecdsa',
   dest: 'ethereum',
