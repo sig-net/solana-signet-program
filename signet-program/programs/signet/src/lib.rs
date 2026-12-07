@@ -250,7 +250,7 @@ pub mod chain_signatures {
     /// * `respond_serialization_schema` - serialization schema for serializing response to source chain
     ///
     /// `key_version`, `algo`, `dest` and `params` enter the request id. The MPC
-    /// refuses any key version but `2`, and warns on other `algo`, `dest` and
+    /// will refuse any key version but `2`. It warns on other `algo`, `dest` and
     /// `params` values today and will refuse them.
     ///
     /// # Emits
