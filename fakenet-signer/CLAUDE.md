@@ -119,15 +119,15 @@ fakenet's signed error response). So:
   path that skips it silently turns every replacement of its requests into
   an unanswered request.
 
-## Tron requests follow the MPC's admission and watcher
+## Tron requests: admission and watcher
 
-A Midnight request record with `txParamType` tron (`executionDest`
-`tron:mainnet`) mirrors sig-net/mpc's chain-tron and node admission:
+A Midnight request record with `txParamType` `tronTriggerSmartContract`
+(`executionDest` `tron:728126428`) is handled so:
 
 - Refuse it before signing (no signature, no attestation, parked for good)
-  when its output schema fails the same check as an EVM request's
-  (`outputSchemaRejection`), or when `expiration` is at or before the source
-  block time, or more than 24 h after it (the MPC's `expiry_bound`).
+  when its key version is not 2, when its output schema fails the same check as an EVM request's
+  (`outputSchemaRejection`). The validity window is never a ground for
+  refusal: any `expiration` is signed and watched.
 - Sign sha256 of the TriggerSmartContract raw whose owner is the derived
   key in Tron form (same derivation as EVM). Never broadcast: the client
   does.
@@ -135,5 +135,7 @@ A Midnight request record with `txParamType` tron (`executionDest`
   (`executed` with `contractResult[0]` decoded by the output schema,
   `failed` with an empty output), or `unviable` at the first solidified
   block at or past `expiration` once the walk from the TaPoS reference block
-  finds no inclusion. An unreadable block or an unresolved reference defers;
-  never read absence as empty.
+  finds no inclusion. A TaPoS reference that does not resolve within the
+  walk span is `unviable` at that boundary with no walk (a verdict of kind
+  `unresolved`, never an error). A failed read throws and defers to the next
+  tick: never read absence as empty.
