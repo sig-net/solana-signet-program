@@ -39,7 +39,7 @@ import {
   type AnySignBidirectionalEvent,
   bytesToHex,
   formatSecp256k1PublicKey,
-  isTronSignBidirectionalEvent,
+  isTronRequest,
   signetEventSourceFromIndexer,
   signBidirectionalEventToUnsignedEvmTransaction,
   MPCDestination,
@@ -182,8 +182,8 @@ export class MidnightMonitor {
       Buffer.from(this.config.mpcRootKey.replace('0x', ''), 'hex')
     );
     console.log(
-      'MidnightMonitor: respond-bidirectional response keys are derived per' +
-        ' requesting contract (sender-scoped, "midnight response key" path)'
+      'MidnightMonitor: respond-bidirectional responses are signed with the' +
+        ' key version 2 attestation key of each requesting contract'
     );
 
     this.publicDataProvider = indexerPublicDataProvider({
@@ -481,7 +481,7 @@ export class MidnightMonitor {
         signetRequest,
         blockTimestamp
       );
-      if (isTronSignBidirectionalEvent(signetRequest)) {
+      if (isTronRequest(signetRequest)) {
         console.log(
           `  Tron TriggerSmartContract to 0x${bytesToHex(signetRequest.txParams.contractAddress)}` +
             ` (expiration ${signetRequest.txParams.expiration})`
@@ -529,7 +529,7 @@ export class MidnightMonitor {
     return {
       predecessor,
       requestId: new Uint8Array(Buffer.from(requestId, 'hex')),
-      evmParams: isTronSignBidirectionalEvent(signetRequest)
+      evmParams: isTronRequest(signetRequest)
         ? undefined
         : {
             evmTo: signetRequest.txParams.to,
@@ -571,7 +571,7 @@ export class MidnightMonitor {
   // ---- Transaction building & signing ----
 
   buildSerializedTransaction(request: MidnightSigningRequest): Uint8Array {
-    if (isTronSignBidirectionalEvent(request.signetRequest)) {
+    if (isTronRequest(request.signetRequest)) {
       throw new Error(
         'buildSerializedTransaction: a Tron request assembles a TriggerSmartContract raw, not an EVM transaction'
       );
@@ -587,8 +587,8 @@ export class MidnightMonitor {
    * that is final: executed (the serialised output), reverted or unviable
    * (an empty output under that kind). `blockHeight` is the destination block
    * the outcome is final at, which the attestation commits to. The response
-   * key is derived from `senderContractAddress`, mirroring the MPC's
-   * sender-scoped `tx.epsilon(path)` derivation.
+   * is signed with the key version 2 attestation key of
+   * `senderContractAddress`.
    */
   async signAndBroadcastResponse(
     requestId: Uint8Array,

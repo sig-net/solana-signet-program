@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { ethers } from 'ethers';
 import {
+  asciiPadded,
   buildTronRawTransaction,
   contractAddressFromHex,
   deriveTronAddress,
   OutputKind,
+  pureCircuits,
   type SignBidirectionalEvent,
-  TRON_CAIP2_ID,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
   TxParamType,
   tronTransactionId,
 } from '@sig-net/midnight';
@@ -40,7 +41,7 @@ const CONFIG: ServerConfig = {
 const PREDECESSOR = '22'.repeat(32);
 const PATH = new Uint8Array(32).fill(0x07);
 
-const TRON_PARAMS: TronTxParams = {
+const TRON_PARAMS: TronTriggerSmartContractTxParams = {
   refBlockBytes: Uint8Array.from([0x0c, 0x1f]),
   refBlockHash: Uint8Array.from(Buffer.from('1de35fa4b5b31af5', 'hex')),
   timestamp: 1_792_220_496_000n,
@@ -62,23 +63,19 @@ const BOOL_SCHEMA = new TextEncoder().encode(
   '[{"name":"success","type":"bool"}]'
 );
 
-function paddedAscii(text: string): Uint8Array {
-  const out = new Uint8Array(64);
-  out.set(new TextEncoder().encode(text));
-  return out;
-}
-
 function tronRecord(
-  overrides: Partial<SignBidirectionalEvent<TronTxParams>> = {}
-): SignBidirectionalEvent<TronTxParams> {
+  overrides: Partial<
+    SignBidirectionalEvent<TronTriggerSmartContractTxParams>
+  > = {}
+): SignBidirectionalEvent<TronTriggerSmartContractTxParams> {
   return {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: contractAddressFromHex(PREDECESSOR),
     path: PATH,
     algo: 0,
-    txParamType: TxParamType.tron,
+    txParamType: TxParamType.tronTriggerSmartContract,
     txParams: TRON_PARAMS,
-    executionDest: paddedAscii(TRON_CAIP2_ID),
+    executionDest: pureCircuits.tronCaip2Id(),
     signatureDest: 0,
     params: new Uint8Array(64),
     outputDeserializationSchema: BOOL_SCHEMA,
@@ -88,7 +85,7 @@ function tronRecord(
 }
 
 function toRequest(
-  record: SignBidirectionalEvent<TronTxParams>,
+  record: SignBidirectionalEvent<TronTriggerSmartContractTxParams>,
   blockTimestamp?: Date
 ): MidnightSigningRequest {
   const monitor = MidnightMonitor.fromServerConfig(CONFIG, {} as never);
@@ -121,7 +118,7 @@ function mockMidnight(t: TestContext) {
 test('a Tron record routes to a flat view with no EVM params and its CAIP-2 id', () => {
   const request = toRequest(tronRecord());
   assert.equal(request.evmParams, undefined);
-  assert.equal(request.caip2Id, TRON_CAIP2_ID);
+  assert.equal(request.caip2Id, 'tron:728126428');
   assert.equal(request.calldata.selector, '0xa9059cbb');
   assert.equal(request.calldata.words.length, 2);
 });
@@ -223,8 +220,10 @@ for (const [name, record] of [
   ],
   [
     'an EVM execution destination',
-    tronRecord({ executionDest: paddedAscii('eip155:1') }),
+    tronRecord({ executionDest: asciiPadded('eip155:1', 64) }),
   ],
+  ['key version 1', tronRecord({ keyVersion: 1n })],
+  ['key version 3', tronRecord({ keyVersion: 3n })],
 ] as const) {
   test(`a Tron request with ${name} is parked: never signed, never answered`, async (t) => {
     const { signatures, evmBuilds, watches } = mockMidnight(t);

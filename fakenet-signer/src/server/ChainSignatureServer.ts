@@ -40,13 +40,13 @@ const { getRequestIdRespond } = contracts.solana;
 import { EthereumMonitor } from '../modules/ethereum/EthereumMonitor';
 import { BitcoinMonitor } from '../modules/bitcoin/BitcoinMonitor';
 import {
-  deriveEpsilon,
+  deriveBidirectionalEpsilon,
   executedEvmRespondOutput,
   isEvmContractCall,
-  isTronSignBidirectionalEvent,
+  isTronRequest,
   OutputKind,
   type SignBidirectionalEvent as MidnightSignBidirectionalEvent,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
 } from '@sig-net/midnight';
 import { CpiEventParser } from '../events/CpiEventParser';
 import { outputSchemaRejection } from '../modules/shared/OutputSchemaRejection';
@@ -58,7 +58,6 @@ import { handleBitcoinBidirectional } from '../modules/bitcoin/BidirectionalHand
 import { handleEthereumBidirectional } from '../modules/ethereum/BidirectionalHandler';
 import type { BidirectionalHandlerContext } from '../modules/shared/BidirectionalContext';
 import {
-  SubstrateBidirectionalRequest,
   SubstrateMonitor,
   SubstrateSignatureRequest,
 } from '../modules/SubstrateMonitor';
@@ -273,8 +272,8 @@ export class ChainSignatureServer {
       this.tronWatcher.start();
     }
 
-    // Chain-agnostic: tracks pending destination-chain txs (EVM/Bitcoin) for
-    // Midnight/Substrate sources too — must run even with Solana disabled.
+    // Tracks pending destination-chain txs (EVM/Bitcoin) for Midnight
+    // sources too, so it runs even with Solana disabled.
     this.startTransactionMonitor();
 
     // The output cache simulation: serves the exact bytes each Midnight
@@ -338,31 +337,6 @@ export class ChainSignatureServer {
             );
           }
         },
-
-        onSignBidirectional: async (event: SubstrateBidirectionalRequest) => {
-          console.log(
-            { sender: event.sender, caip2Id: event.caip2Id },
-            '📨 Substrate SignBidirectionalRequested'
-          );
-          try {
-            await this.handleSubstrateBidirectional(event);
-          } catch (error) {
-            console.log(
-              { error },
-              'Error processing Substrate bidirectional request'
-            );
-          }
-        },
-
-        onRespondBidirectional: async (event: {
-          requestId?: unknown;
-          responder?: unknown;
-        }) => {
-          console.log(
-            { requestId: event.requestId, responder: event.responder },
-            '📖 Substrate RespondBidirectionalEvent'
-          );
-        },
       });
     } catch (error) {
       console.log({ error }, 'Failed to connect to Substrate');
@@ -402,11 +376,21 @@ export class ChainSignatureServer {
    * the signet responder. The CLIENT broadcasts to the EVM chain. The MPC
    * monitors for the tx hash.
    *
-   * A request whose output schema the MPC cannot attest is dropped before
-   * signing, as the MPC drops it: no signature and no attestation.
+   * A request at a key version other than 2, or whose output schema the MPC
+   * cannot attest, is dropped before signing, as the MPC drops it: no
+   * signature and no attestation.
    */
   private async handleMidnightSigningRequest(request: MidnightSigningRequest) {
     if (!this.midnightMonitor) return;
+
+    try {
+      CryptoUtils.assertBidirectionalKeyVersion(request.keyVersion);
+    } catch (error) {
+      console.warn(
+        `Midnight: dropping request 0x${Buffer.from(request.requestId).toString('hex')}: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
+    }
 
     const admission = midnightRequestRejection(
       request.signetRequest,
@@ -419,7 +403,7 @@ export class ChainSignatureServer {
       return;
     }
 
-    if (isTronSignBidirectionalEvent(request.signetRequest)) {
+    if (isTronRequest(request.signetRequest)) {
       await this.handleMidnightTronSigningRequest(
         request,
         request.signetRequest
@@ -443,13 +427,8 @@ export class ChainSignatureServer {
       return;
     }
 
-    // Derive the signing key using the contract's path field as the derivation
-    // path. The path is 32 opaque bytes of the client contract's choosing,
-    // rendered as its verbatim full-width hex (getPathHex). The epsilon
-    // comes from the signet library (the v2 colon-separated scheme clients
-    // derive the expected signer with), so both sides agree by construction.
     const pathString = this.midnightMonitor.getPathHex(request);
-    const epsilon = deriveEpsilon(request.predecessor, pathString);
+    const epsilon = deriveBidirectionalEpsilon(request.predecessor, pathString);
     const derivedPrivateKey = CryptoUtils.deriveSigningKeyFromEpsilon(
       epsilon,
       this.config.mpcRootKey
@@ -513,7 +492,7 @@ export class ChainSignatureServer {
 
   private async handleMidnightTronSigningRequest(
     request: MidnightSigningRequest,
-    signetRequest: MidnightSignBidirectionalEvent<TronTxParams>
+    signetRequest: MidnightSignBidirectionalEvent<TronTriggerSmartContractTxParams>
   ) {
     if (!this.midnightMonitor) return;
     const requestIdHex = '0x' + Buffer.from(request.requestId).toString('hex');
@@ -801,7 +780,7 @@ export class ChainSignatureServer {
     // (build_serialized_output in github.com/sig-net/mpc
     // chain-signatures/chain-ethereum/src/respond_bidirectional.rs). Here
     // Midnight's come from result.evmExecution through the signet library,
-    // and the Borsh sources' from the decoded result.output through
+    // and Solana's from the decoded result.output through
     // serializeBorshOutput, which must byte-match the MPC's encode_borsh.
     console.log(`✅ Transaction completed: ${txHash}`);
 
@@ -845,25 +824,6 @@ export class ChainSignatureServer {
         return;
       }
 
-      case 'polkadot': {
-        if (!this.substrateMonitor) {
-          throw new Error(`Substrate monitor unavailable for tx ${txHash}`);
-        }
-        const { serializedOutput, signature } =
-          await this.serializeAndSignBorshResponse(
-            requestIdBytes,
-            txInfo,
-            result
-          );
-        await this.substrateMonitor.sendRespondBidirectional(
-          requestIdBytes,
-          serializedOutput,
-          signature
-        );
-        console.log('✅ Response sent to Substrate');
-        return;
-      }
-
       case 'solana': {
         const { serializedOutput, signature } =
           await this.serializeAndSignBorshResponse(
@@ -899,7 +859,7 @@ export class ChainSignatureServer {
     }
   }
 
-  /** Borsh-serialize the output and MPC-sign it for Solana/Substrate responses. */
+  /** Borsh-serialize the output and MPC-sign it for Solana responses. */
   private async serializeAndSignBorshResponse(
     requestIdBytes: Buffer,
     txInfo: BorshRespondPendingTransaction,
@@ -1111,16 +1071,6 @@ export class ChainSignatureServer {
       txInfo.sender
     );
     this.log(`✓ CryptoUtils: signBidirectionalResponse done`);
-
-    if (txInfo.source === 'polkadot' && this.substrateMonitor) {
-      await this.substrateMonitor.sendRespondBidirectional(
-        requestIdBytes,
-        serializedOutput,
-        signature
-      );
-      console.log('✅ Error response sent to Substrate');
-      return;
-    }
 
     const { wallet, program } = this.requireSolana();
     this.log(`🔗 Solana RPC: respondBidirectional() error for ${txHash}...`);
@@ -1497,13 +1447,23 @@ export class ChainSignatureServer {
     this.log(
       `🧾 SignBidirectional payload namespace=${namespace} caip2Id=${event.caip2Id} keyVersion=${event.keyVersion} path=${event.path} algo=${event.algo} dest=${event.dest} params=${event.params} sender=${event.sender.toString()}`
     );
-    this.log(`🔗 CryptoUtils: deriveSigningKey for bidirectional...`);
-    const derivedPrivateKey = await CryptoUtils.deriveSigningKey(
+    // A refused request is dropped: a throw would reach handleSignatureError, which retries it.
+    try {
+      CryptoUtils.assertBidirectionalKeyVersion(event.keyVersion);
+    } catch (error) {
+      console.warn(
+        `⛔ SignBidirectional refused: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
+    }
+    this.log(`🔗 CryptoUtils: deriveBidirectionalSigningKey...`);
+    const derivedPrivateKey = CryptoUtils.deriveBidirectionalSigningKey(
       event.path,
       event.sender.toString(),
-      this.config.mpcRootKey
+      this.config.mpcRootKey,
+      event.keyVersion
     );
-    this.log(`✓ CryptoUtils: deriveSigningKey done`);
+    this.log(`✓ CryptoUtils: deriveBidirectionalSigningKey done`);
 
     if (namespace === 'bip122') {
       await handleBitcoinBidirectional(
@@ -1540,13 +1500,13 @@ export class ChainSignatureServer {
 
     this.log(`🔑 Request ID: ${requestId}`);
 
-    this.log(`🔗 CryptoUtils: deriveSigningKey...`);
-    const derivedPrivateKey = await CryptoUtils.deriveSigningKey(
+    this.log(`🔗 CryptoUtils: derivePlainSigningKey...`);
+    const derivedPrivateKey = await CryptoUtils.derivePlainSigningKey(
       event.path,
       event.sender.toString(),
       this.config.mpcRootKey
     );
-    this.log(`✓ CryptoUtils: deriveSigningKey done`);
+    this.log(`✓ CryptoUtils: derivePlainSigningKey done`);
 
     this.log(`🔗 CryptoUtils: signMessage...`);
     const signature = await CryptoUtils.signMessage(
@@ -1592,34 +1552,6 @@ export class ChainSignatureServer {
       config: this.config,
       pendingTransactions,
       source: 'solana',
-    };
-  }
-
-  private getSubstrateBidirectionalContext(): BidirectionalHandlerContext {
-    const substrateMonitor = this.substrateMonitor;
-    if (!substrateMonitor) {
-      throw new Error('Substrate monitor not configured');
-    }
-    return {
-      sendSignatures: async (
-        requestIds: Uint8Array[],
-        signatures: SignatureResponse[],
-        label: string
-      ) => {
-        for (let i = 0; i < requestIds.length; i++) {
-          const requestId = requestIds[i];
-          const signature = signatures[i];
-          if (!requestId || !signature) continue;
-          await this.withTimeout(
-            substrateMonitor.sendSignatureResponse(requestId, signature),
-            `${label}-substrate-${i}`
-          );
-        }
-        return undefined;
-      },
-      config: this.config,
-      pendingTransactions,
-      source: 'polkadot',
     };
   }
 
@@ -1672,61 +1604,6 @@ export class ChainSignatureServer {
     );
 
     console.log('✅ Signature sent to Substrate');
-  }
-
-  private async handleSubstrateBidirectional(
-    event: SubstrateBidirectionalRequest
-  ) {
-    const path = Buffer.from(event.path.slice(2), 'hex').toString();
-    const algo = Buffer.from(event.algo.slice(2), 'hex').toString();
-    const dest =
-      event.dest === '0x'
-        ? ''
-        : Buffer.from(event.dest.slice(2), 'hex').toString();
-    const params = Buffer.from(event.params.slice(2), 'hex').toString();
-
-    const namespace = getNamespaceFromCaip2(event.caip2Id);
-
-    const derivedPrivateKey = await CryptoUtils.deriveSigningKeyWithChainId(
-      path,
-      event.sender,
-      this.config.mpcRootKey,
-      'polkadot:2034'
-    );
-
-    // Convert to SignBidirectionalEvent format
-    const normalizedEvent: SignBidirectionalEvent = {
-      sender: event.sender,
-      serializedTransaction: event.serializedTransaction,
-      caip2Id: event.caip2Id,
-      keyVersion: event.keyVersion,
-      path,
-      algo,
-      dest,
-      params,
-      outputDeserializationSchema: event.outputDeserializationSchema,
-      respondSerializationSchema: event.respondSerializationSchema,
-    };
-
-    if (namespace === 'bip122') {
-      await handleBitcoinBidirectional(
-        normalizedEvent,
-        this.getSubstrateBidirectionalContext(),
-        derivedPrivateKey
-      );
-      return;
-    }
-
-    if (namespace === 'eip155') {
-      await handleEthereumBidirectional(
-        normalizedEvent,
-        this.getSubstrateBidirectionalContext(),
-        derivedPrivateKey
-      );
-      return;
-    }
-
-    throw new Error(`Unsupported namespace: ${namespace}`);
   }
 
   /**
