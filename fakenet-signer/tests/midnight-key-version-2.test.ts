@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ethers } from 'ethers';
 import {
-  asciiPadded,
   contractAddressFromHex,
   formatSecp256k1PublicKey,
   TxParamType,
@@ -40,6 +39,12 @@ const CONFIG: ServerConfig = {
   midnightSignerContractAddress: 'unused',
   midnightResponderContractAddress: 'unused',
 };
+
+function paddedAscii(text: string): Uint8Array {
+  const out = new Uint8Array(64);
+  out.set(new TextEncoder().encode(text));
+  return out;
+}
 const REQUEST: MidnightSigningRequest = {
   predecessor: SENDER,
   requestId: new Uint8Array(32).fill(0x33),
@@ -60,20 +65,20 @@ const REQUEST: MidnightSigningRequest = {
   dest: 'ethereum',
   params: new Uint8Array(0),
   outputDeserializationSchema: new TextEncoder().encode('[]'),
+  // A real record: admission reads the version, sender, dest and schemas off it.
   signetRequest: {
     keyVersion: 2n,
     sender: contractAddressFromHex(SENDER),
     path: ethers.getBytes('0x' + PATH),
     algo: 0,
     txParamType: TxParamType.evmType2,
-    // Read only by buildSerializedTransaction, which the tests mock.
     txParams: {} as never,
-    executionDest: asciiPadded('eip155:1', 64),
+    executionDest: paddedAscii('eip155:1'),
     signatureDest: 0,
     params: new Uint8Array(64),
     outputDeserializationSchema: new TextEncoder().encode('[]'),
     respondSerializationSchema: new Uint8Array(0),
-  } as MidnightSigningRequest['signetRequest'],
+  },
 };
 const REQUEST_TX = ethers.getBytes(
   ethers.Transaction.from({
@@ -89,39 +94,8 @@ const REQUEST_TX = ethers.getBytes(
   }).unsignedSerialized
 );
 
-const REFUSALS = [
-  { keyVersion: 0, message: 'key version 0: predates bidirectional keys' },
-  { keyVersion: 1, message: 'key version 1: predates bidirectional keys' },
-  { keyVersion: 3, message: 'key version 3 is not supported' },
-];
-
-for (const row of REFUSALS) {
-  test(`Midnight request at key version ${row.keyVersion} is dropped unsigned`, async (t) => {
-    const built = t.mock.method(
-      MidnightMonitor.prototype,
-      'buildSerializedTransaction',
-      () => REQUEST_TX
-    );
-    const posted = t.mock.method(
-      MidnightMonitor.prototype,
-      'broadcastSignedTransaction',
-      async () => {}
-    );
-    const warned = t.mock.method(console, 'warn', () => undefined);
-
-    await new ChainSignatureServer(CONFIG)['handleMidnightSigningRequest']({
-      ...REQUEST,
-      keyVersion: row.keyVersion,
-    });
-
-    assert.equal(built.mock.callCount(), 0);
-    assert.equal(posted.mock.callCount(), 0);
-    assert.deepEqual(
-      warned.mock.calls.map((call) => call.arguments[0]),
-      [`Midnight: dropping request 0x${'33'.repeat(32)}: ${row.message}`]
-    );
-  });
-}
+// Version refusals live in midnight-request-admission.test.ts (its REFUSALS
+// table plus the server-never-signs loop), which cover both families.
 
 test("Midnight request at key version 2 is signed with the MPC's bidirectional key", async (t) => {
   t.mock.method(ethers.JsonRpcProvider.prototype, 'getBlock', async () => ({

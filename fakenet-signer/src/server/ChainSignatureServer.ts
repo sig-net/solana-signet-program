@@ -383,15 +383,6 @@ export class ChainSignatureServer {
   private async handleMidnightSigningRequest(request: MidnightSigningRequest) {
     if (!this.midnightMonitor) return;
 
-    try {
-      CryptoUtils.assertBidirectionalKeyVersion(request.keyVersion);
-    } catch (error) {
-      console.warn(
-        `Midnight: dropping request 0x${Buffer.from(request.requestId).toString('hex')}: ${error instanceof Error ? error.message : String(error)}`
-      );
-      return;
-    }
-
     const admission = midnightRequestRejection(
       request.signetRequest,
       request.predecessor

@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { ethers } from 'ethers';
 import {
-  asciiPadded,
   buildTronRawTransaction,
   contractAddressFromHex,
   deriveTronAddress,
   OutputKind,
-  pureCircuits,
   type SignBidirectionalEvent,
   type TronTriggerSmartContractTxParams,
   TxParamType,
@@ -36,6 +34,9 @@ const CONFIG: ServerConfig = {
 };
 const PREDECESSOR = '22'.repeat(32);
 const PATH = new Uint8Array(32).fill(0x07);
+// The registered Tron CAIP-2 id (ChainAgnostic namespaces, tron/caip2.md),
+// kept as a literal so the tests fail if the code regresses to another id.
+const TRON_EXECUTION_DEST = 'tron:728126428';
 
 const TRON_PARAMS: TronTriggerSmartContractTxParams = {
   refBlockBytes: Uint8Array.from([0x0c, 0x1f]),
@@ -59,6 +60,12 @@ const BOOL_SCHEMA = new TextEncoder().encode(
   '[{"name":"success","type":"bool"}]'
 );
 
+function paddedAscii(text: string): Uint8Array {
+  const out = new Uint8Array(64);
+  out.set(new TextEncoder().encode(text));
+  return out;
+}
+
 function tronRecord(
   overrides: Partial<
     SignBidirectionalEvent<TronTriggerSmartContractTxParams>
@@ -71,7 +78,7 @@ function tronRecord(
     algo: 0,
     txParamType: TxParamType.tronTriggerSmartContract,
     txParams: TRON_PARAMS,
-    executionDest: pureCircuits.tronCaip2Id(),
+    executionDest: paddedAscii(TRON_EXECUTION_DEST),
     signatureDest: 0,
     params: new Uint8Array(64),
     outputDeserializationSchema: BOOL_SCHEMA,
@@ -112,7 +119,7 @@ function mockMidnight(t: TestContext) {
 test('a Tron record routes to a flat view with no EVM params and its CAIP-2 id', () => {
   const request = toRequest(tronRecord());
   assert.equal(request.evmParams, undefined);
-  assert.equal(request.caip2Id, 'tron:728126428');
+  assert.equal(request.caip2Id, TRON_EXECUTION_DEST);
   assert.equal(request.calldata.selector, '0xa9059cbb');
   assert.equal(request.calldata.words.length, 2);
 });
@@ -214,10 +221,8 @@ for (const [name, record] of [
   ],
   [
     'an EVM execution destination',
-    tronRecord({ executionDest: asciiPadded('eip155:1', 64) }),
+    tronRecord({ executionDest: paddedAscii('eip155:1') }),
   ],
-  ['key version 1', tronRecord({ keyVersion: 1n })],
-  ['key version 3', tronRecord({ keyVersion: 3n })],
 ] as const) {
   test(`a Tron request with ${name} is parked: never signed, never answered`, async (t) => {
     const { signatures, evmBuilds, watches } = mockMidnight(t);
