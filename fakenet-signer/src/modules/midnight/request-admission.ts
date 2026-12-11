@@ -1,29 +1,19 @@
 import {
   type AnySignBidirectionalEvent,
   bytesToHex,
-  isTronSignBidirectionalEvent,
-  MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
+  isTronRequest,
   MPCDestination,
   MPCSignatureAlgorithm,
 } from '@sig-net/midnight';
 
-export const LATEST_MPC_KEY_VERSION = 1n;
+// The only key version this fakenet holds keys for: it signs with the key
+// version 2 bidirectional key and attests with the key version 2 attestation
+// key, so anything else is dropped before signing, as the MPC drops what it
+// cannot serve. Key version 1 requests stay on fakenet 0.44.0.
+export const LATEST_MPC_KEY_VERSION = 2n;
 
 const ETHEREUM_EXECUTION_DEST = 'eip155:1';
 const TRON_EXECUTION_DEST = 'tron:728126428';
-
-const RESPONSE_KEY_PATH = (() => {
-  const path = new Uint8Array(32);
-  path.set(new TextEncoder().encode(MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH));
-  return path;
-})();
-
-function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
-  return (
-    left.length === right.length &&
-    left.every((byte, index) => byte === right[index])
-  );
-}
 
 function renderPaddedAscii(bytes: Uint8Array, field: string): string {
   let end = bytes.length;
@@ -48,8 +38,8 @@ export function midnightRequestRejection(
   if (sender !== read) {
     return `record sender ${sender} does not match the address it was read from ${read}`;
   }
-  if (record.keyVersion < 1n) {
-    return 'key_version 0 predates bidirectional signing: at least 1 is required';
+  if (record.keyVersion < LATEST_MPC_KEY_VERSION) {
+    return `unsupported key_version ${record.keyVersion}: this fakenet holds version ${LATEST_MPC_KEY_VERSION} keys only`;
   }
   if (record.algo !== MPCSignatureAlgorithm.ecdsa) {
     return `unsupported algo ${record.algo}`;
@@ -57,9 +47,9 @@ export function midnightRequestRejection(
   if (record.signatureDest !== MPCDestination.unused) {
     return `unsupported signature_dest ${record.signatureDest}`;
   }
-  if (bytesEqual(record.path, RESPONSE_KEY_PATH)) {
-    return 'path is reserved for the MPC response key';
-  }
+  // No reserved-path check: at key version 2 the MPC lifts it
+  // (chain-midnight convert.rs admits any path at key_version >= 2), and
+  // this fakenet serves version 2 only.
   let caip2Id: string;
   try {
     caip2Id = renderPaddedAscii(record.executionDest, 'execution_dest');
@@ -72,7 +62,7 @@ export function midnightRequestRejection(
   if (record.keyVersion > LATEST_MPC_KEY_VERSION) {
     return `unsupported key_version ${record.keyVersion}: the latest is ${LATEST_MPC_KEY_VERSION}`;
   }
-  const isTron = isTronSignBidirectionalEvent(record);
+  const isTron = isTronRequest(record);
   if (caip2Id !== (isTron ? TRON_EXECUTION_DEST : ETHEREUM_EXECUTION_DEST)) {
     return `execution_dest ${caip2Id} does not name ${isTron ? 'Tron' : 'Ethereum'}, the chain family the record's tx_params assemble for`;
   }

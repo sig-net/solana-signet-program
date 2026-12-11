@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import {
   type AnySignBidirectionalEvent,
   contractAddressFromHex,
-  MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH,
-  TRON_CAIP2_ID,
   TxParamType,
 } from '@sig-net/midnight';
 import { MidnightMonitor } from '../src/modules/MidnightMonitor';
@@ -14,6 +12,9 @@ import { ChainSignatureServer } from '../src/server/ChainSignatureServer';
 import type { ServerConfig } from '../src/types';
 
 const READ_ADDRESS = 'ab'.repeat(32);
+// The registered Tron CAIP-2 id (ChainAgnostic namespaces, tron/caip2.md),
+// kept as a literal so the tests fail if the mirror regresses to another id.
+const TRON_EXECUTION_DEST = 'tron:728126428';
 
 function padded(text: string | Uint8Array, width: number): Uint8Array {
   const out = new Uint8Array(width);
@@ -23,7 +24,7 @@ function padded(text: string | Uint8Array, width: number): Uint8Array {
 
 const FAMILIES = [
   ['EVM', TxParamType.evmType2, 'eip155:1'],
-  ['Tron', TxParamType.tron, TRON_CAIP2_ID],
+  ['Tron', TxParamType.tronTriggerSmartContract, TRON_EXECUTION_DEST],
 ] as const;
 
 function record(
@@ -32,7 +33,7 @@ function record(
   overrides: Partial<AnySignBidirectionalEvent> = {}
 ): AnySignBidirectionalEvent {
   return {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: contractAddressFromHex(READ_ADDRESS),
     path: new Uint8Array(32).fill(0x07),
     algo: 0,
@@ -54,21 +55,17 @@ const REFUSALS: [string, Partial<AnySignBidirectionalEvent>, RegExp][] = [
     /does not match the address it was read from/,
   ],
   ['key_version 0', { keyVersion: 0n }, /key_version 0/],
+  ['key_version 1', { keyVersion: 1n }, /unsupported key_version 1/],
   [
     'a key_version above the latest',
-    { keyVersion: 2n },
-    /unsupported key_version 2/,
+    { keyVersion: 3n },
+    /unsupported key_version 3/,
   ],
   ['a non-ecdsa algo', { algo: 1 }, /unsupported algo/],
   [
     'a signature_dest other than unused',
     { signatureDest: 1 },
     /unsupported signature_dest/,
-  ],
-  [
-    'the reserved response-key path',
-    { path: padded(MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH, 32) },
-    /path is reserved/,
   ],
   [
     'non-zero params',
@@ -110,7 +107,7 @@ for (const [family, txParamType, dest] of FAMILIES) {
   });
 
   test(`a ${family} record whose execution_dest names the other family is refused`, () => {
-    const other = dest === TRON_CAIP2_ID ? 'eip155:1' : TRON_CAIP2_ID;
+    const other = dest === TRON_EXECUTION_DEST ? 'eip155:1' : TRON_EXECUTION_DEST;
     assert.match(
       midnightRequestRejection(record(txParamType, other), READ_ADDRESS) ?? '',
       /does not name/
@@ -118,7 +115,7 @@ for (const [family, txParamType, dest] of FAMILIES) {
   });
 
   test(`a ${family} record whose execution_dest is another network of its family is refused`, () => {
-    const testnet = dest === TRON_CAIP2_ID ? 'tron:nile' : 'eip155:11155111';
+    const testnet = dest === TRON_EXECUTION_DEST ? 'tron:nile' : 'eip155:11155111';
     assert.match(
       midnightRequestRejection(record(txParamType, testnet), READ_ADDRESS) ??
         '',
@@ -139,12 +136,13 @@ for (const [family, txParamType, dest] of FAMILIES) {
   }
 }
 
-test('the response-key path with one more byte set is not the reserved path', () => {
-  const path = padded(MIDNIGHT_RESPOND_BIDIRECTIONAL_PATH, 32);
-  path[31] = 1;
+test('the key version 1 reserved response-key path is admitted at key version 2', () => {
+  // The MPC lifts the reserved-path rule at key_version >= 2
+  // (chain-midnight convert.rs), so the old reserved bytes are an ordinary path here.
+  const path = padded('midnight response key', 32);
   assert.equal(
     midnightRequestRejection(
-      record(TxParamType.tron, TRON_CAIP2_ID, { path }),
+      record(TxParamType.tronTriggerSmartContract, TRON_EXECUTION_DEST, { path }),
       READ_ADDRESS
     ),
     undefined
@@ -186,7 +184,7 @@ for (const [family, txParamType, dest] of FAMILIES) {
         requestId: new Uint8Array(32).fill(0x33),
         calldata: { words: [] },
         caip2Id: dest,
-        keyVersion: 1,
+        keyVersion: 2,
         path: new Uint8Array(32),
         algo: 'ecdsa',
         dest: 'unused',

@@ -43,10 +43,10 @@ import {
   deriveBidirectionalEpsilon,
   executedEvmRespondOutput,
   isEvmContractCall,
-  isTronSignBidirectionalEvent,
+  isTronRequest,
   OutputKind,
   type SignBidirectionalEvent as MidnightSignBidirectionalEvent,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
 } from '@sig-net/midnight';
 import { CpiEventParser } from '../events/CpiEventParser';
 import { outputSchemaRejection } from '../modules/shared/OutputSchemaRejection';
@@ -394,7 +394,7 @@ export class ChainSignatureServer {
       return;
     }
 
-    if (isTronSignBidirectionalEvent(request.signetRequest)) {
+    if (isTronRequest(request.signetRequest)) {
       await this.handleMidnightTronSigningRequest(
         request,
         request.signetRequest
@@ -483,7 +483,7 @@ export class ChainSignatureServer {
 
   private async handleMidnightTronSigningRequest(
     request: MidnightSigningRequest,
-    signetRequest: MidnightSignBidirectionalEvent<TronTxParams>
+    signetRequest: MidnightSignBidirectionalEvent<TronTriggerSmartContractTxParams>
   ) {
     if (!this.midnightMonitor) return;
     const requestIdHex = '0x' + Buffer.from(request.requestId).toString('hex');

@@ -39,7 +39,7 @@ import {
   type AnySignBidirectionalEvent,
   bytesToHex,
   formatSecp256k1PublicKey,
-  isTronSignBidirectionalEvent,
+  isTronRequest,
   signetEventSourceFromIndexer,
   signBidirectionalEventToUnsignedEvmTransaction,
   MPCDestination,
@@ -481,7 +481,7 @@ export class MidnightMonitor {
         signetRequest,
         blockTimestamp
       );
-      if (isTronSignBidirectionalEvent(signetRequest)) {
+      if (isTronRequest(signetRequest)) {
         console.log(
           `  Tron TriggerSmartContract to 0x${bytesToHex(signetRequest.txParams.contractAddress)}` +
             ` (expiration ${signetRequest.txParams.expiration})`
@@ -529,7 +529,7 @@ export class MidnightMonitor {
     return {
       predecessor,
       requestId: new Uint8Array(Buffer.from(requestId, 'hex')),
-      evmParams: isTronSignBidirectionalEvent(signetRequest)
+      evmParams: isTronRequest(signetRequest)
         ? undefined
         : {
             evmTo: signetRequest.txParams.to,
@@ -571,7 +571,7 @@ export class MidnightMonitor {
   // ---- Transaction building & signing ----
 
   buildSerializedTransaction(request: MidnightSigningRequest): Uint8Array {
-    if (isTronSignBidirectionalEvent(request.signetRequest)) {
+    if (isTronRequest(request.signetRequest)) {
       throw new Error(
         'buildSerializedTransaction: a Tron request assembles a TriggerSmartContract raw, not an EVM transaction'
       );

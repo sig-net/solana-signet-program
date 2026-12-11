@@ -7,8 +7,7 @@ import {
   deriveTronAddress,
   OutputKind,
   type SignBidirectionalEvent,
-  TRON_CAIP2_ID,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
   TxParamType,
   tronTransactionId,
 } from '@sig-net/midnight';
@@ -39,8 +38,11 @@ const CONFIG: ServerConfig = {
 };
 const PREDECESSOR = '22'.repeat(32);
 const PATH = new Uint8Array(32).fill(0x07);
+// The registered Tron CAIP-2 id (ChainAgnostic namespaces, tron/caip2.md),
+// kept as a literal so the tests fail if the code regresses to another id.
+const TRON_EXECUTION_DEST = 'tron:728126428';
 
-const TRON_PARAMS: TronTxParams = {
+const TRON_PARAMS: TronTriggerSmartContractTxParams = {
   refBlockBytes: Uint8Array.from([0x0c, 0x1f]),
   refBlockHash: Uint8Array.from(Buffer.from('1de35fa4b5b31af5', 'hex')),
   timestamp: 1_792_220_496_000n,
@@ -69,16 +71,16 @@ function paddedAscii(text: string): Uint8Array {
 }
 
 function tronRecord(
-  overrides: Partial<SignBidirectionalEvent<TronTxParams>> = {}
-): SignBidirectionalEvent<TronTxParams> {
+  overrides: Partial<SignBidirectionalEvent<TronTriggerSmartContractTxParams>> = {}
+): SignBidirectionalEvent<TronTriggerSmartContractTxParams> {
   return {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: contractAddressFromHex(PREDECESSOR),
     path: PATH,
     algo: 0,
-    txParamType: TxParamType.tron,
+    txParamType: TxParamType.tronTriggerSmartContract,
     txParams: TRON_PARAMS,
-    executionDest: paddedAscii(TRON_CAIP2_ID),
+    executionDest: paddedAscii(TRON_EXECUTION_DEST),
     signatureDest: 0,
     params: new Uint8Array(64),
     outputDeserializationSchema: BOOL_SCHEMA,
@@ -88,7 +90,7 @@ function tronRecord(
 }
 
 function toRequest(
-  record: SignBidirectionalEvent<TronTxParams>,
+  record: SignBidirectionalEvent<TronTriggerSmartContractTxParams>,
   blockTimestamp?: Date
 ): MidnightSigningRequest {
   const monitor = MidnightMonitor.fromServerConfig(CONFIG, {} as never);
@@ -121,7 +123,7 @@ function mockMidnight(t: TestContext) {
 test('a Tron record routes to a flat view with no EVM params and its CAIP-2 id', () => {
   const request = toRequest(tronRecord());
   assert.equal(request.evmParams, undefined);
-  assert.equal(request.caip2Id, TRON_CAIP2_ID);
+  assert.equal(request.caip2Id, TRON_EXECUTION_DEST);
   assert.equal(request.calldata.selector, '0xa9059cbb');
   assert.equal(request.calldata.words.length, 2);
 });
