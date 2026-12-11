@@ -71,7 +71,9 @@ function paddedAscii(text: string): Uint8Array {
 }
 
 function tronRecord(
-  overrides: Partial<SignBidirectionalEvent<TronTriggerSmartContractTxParams>> = {}
+  overrides: Partial<
+    SignBidirectionalEvent<TronTriggerSmartContractTxParams>
+  > = {}
 ): SignBidirectionalEvent<TronTriggerSmartContractTxParams> {
   return {
     keyVersion: 2n,

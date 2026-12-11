@@ -107,7 +107,8 @@ for (const [family, txParamType, dest] of FAMILIES) {
   });
 
   test(`a ${family} record whose execution_dest names the other family is refused`, () => {
-    const other = dest === TRON_EXECUTION_DEST ? 'eip155:1' : TRON_EXECUTION_DEST;
+    const other =
+      dest === TRON_EXECUTION_DEST ? 'eip155:1' : TRON_EXECUTION_DEST;
     assert.match(
       midnightRequestRejection(record(txParamType, other), READ_ADDRESS) ?? '',
       /does not name/
@@ -115,7 +116,8 @@ for (const [family, txParamType, dest] of FAMILIES) {
   });
 
   test(`a ${family} record whose execution_dest is another network of its family is refused`, () => {
-    const testnet = dest === TRON_EXECUTION_DEST ? 'tron:nile' : 'eip155:11155111';
+    const testnet =
+      dest === TRON_EXECUTION_DEST ? 'tron:nile' : 'eip155:11155111';
     assert.match(
       midnightRequestRejection(record(txParamType, testnet), READ_ADDRESS) ??
         '',
@@ -142,7 +144,9 @@ test('the key version 1 reserved response-key path is admitted at key version 2'
   const path = padded('midnight response key', 32);
   assert.equal(
     midnightRequestRejection(
-      record(TxParamType.tronTriggerSmartContract, TRON_EXECUTION_DEST, { path }),
+      record(TxParamType.tronTriggerSmartContract, TRON_EXECUTION_DEST, {
+        path,
+      }),
       READ_ADDRESS
     ),
     undefined
