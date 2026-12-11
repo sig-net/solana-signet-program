@@ -136,6 +136,7 @@ A Midnight request record with `txParamType` `tronTriggerSmartContract`
   `failed` with an empty output), or `unviable` at the first solidified
   block at or past `expiration` once the walk from the TaPoS reference block
   finds no inclusion. A TaPoS reference that does not resolve within the
-  walk span is `unviable` at that boundary with no walk (a verdict of kind
-  `unresolved`, never an error). A failed read throws and defers to the next
-  tick: never read absence as empty.
+  walk span starts the walk at the window's floor (`boundary - 28,800`), as
+  the MPC's `walk_start` does: never attest `unviable` without a walk. A
+  failed read throws and defers to the next tick: never read absence as
+  empty.

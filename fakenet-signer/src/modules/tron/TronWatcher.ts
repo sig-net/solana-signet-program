@@ -143,7 +143,7 @@ export class TronWatcher {
       );
     } catch (error) {
       console.warn(
-        `TronWatcher: ${watch.requestId} (txid ${watch.txid}): ${error instanceof Error ? error.message : String(error)}; polling again`
+        `TronWatcher: ${watch.requestId} (txid ${watch.txid}): ${error instanceof Error ? error.message : String(error)}, polling again`
       );
       return false;
     }
@@ -173,7 +173,7 @@ export class TronWatcher {
       head = await this.reader.getNowBlockSolidity();
     } catch (error) {
       console.warn(
-        'TronWatcher: solidity head fetch failed; expiry scan deferred:',
+        'TronWatcher: solidity head fetch failed, expiry scan deferred:',
         error
       );
       return;
@@ -192,24 +192,20 @@ export class TronWatcher {
         verdict = await view.verdict(watch.txid, watch.window);
       } catch (error) {
         console.warn(
-          `TronWatcher: expiry walk for ${watch.requestId} (txid ${watch.txid}) failed; deferring: ` +
+          `TronWatcher: expiry walk for ${watch.requestId} (txid ${watch.txid}) failed, deferring: ` +
             (error instanceof Error ? error.message : String(error))
         );
         continue;
       }
       if (verdict.kind === 'included') {
         console.log(
-          `TronWatcher: ${watch.requestId} (txid ${watch.txid}) window closed with inclusion; ` +
+          `TronWatcher: ${watch.requestId} (txid ${watch.txid}) window closed with inclusion, ` +
             'waiting for its solidified receipt'
         );
         continue;
       }
-      const reason =
-        verdict.kind === 'unresolved'
-          ? 'its TaPoS reference does not resolve'
-          : 'without inclusion';
       console.log(
-        `TronWatcher: ${watch.requestId} (txid ${watch.txid}) window closed, ${reason}; ` +
+        `TronWatcher: ${watch.requestId} (txid ${watch.txid}) window closed without inclusion, ` +
           `attesting unviable at boundary ${verdict.boundary}`
       );
       await this.post(watch, 'unviable', verdict.boundary);
@@ -226,7 +222,7 @@ export class TronWatcher {
       await this.attest(watch, kind, blockHeight, output);
     } catch (error) {
       console.error(
-        `TronWatcher: posting ${kind} for ${watch.requestId} failed; retrying next tick:`,
+        `TronWatcher: posting ${kind} for ${watch.requestId} failed, retrying next tick:`,
         error
       );
       return false;
