@@ -120,7 +120,7 @@ export class TronSolidityView {
     return lo;
   }
 
-  /** The in-window block matching the TaPoS reference, else the floor of the window, so a reference that does not resolve widens the walk and never settles it. */
+  /** The in-window block matching the TaPoS reference, else the floor of the window. */
   async walkStart(window: TronTxWindow, boundary: bigint): Promise<bigint> {
     const residue = BigInt(
       ((window.refBlockBytes[0] ?? 0) << 8) | (window.refBlockBytes[1] ?? 0)
