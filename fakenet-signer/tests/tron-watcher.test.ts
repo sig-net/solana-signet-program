@@ -335,7 +335,11 @@ test('a reference that does not resolve walks from the floor of the window: a ly
   const window = { ...REFERENCED_95, expiration: LATE_EXPIRATION };
   for (const reference of [
     { refBlockHash: new Uint8Array(8).fill(0xee) },
-    { refBlockBytes: Uint8Array.from([0x0c, 0x21]) },
+    // Residue 0x0c2b names block LATE_BOUNDARY - 65_535, below the floor, and block LATE_BOUNDARY + 1 carries the zero hash.
+    {
+      refBlockBytes: Uint8Array.from([0x0c, 0x2b]),
+      refBlockHash: new Uint8Array(8),
+    },
   ]) {
     assert.deepEqual(
       await new TronSolidityView(nileReader(LATE_HEAD), LATE_HEAD).verdict(
@@ -375,6 +379,109 @@ test('the expiry walk defers on an unreadable block or nothing solidified past t
       expiration: BLOCK_95.timestamp + 100n * SLOT_MS,
     }),
     /nothing solidified at or past/
+  );
+});
+
+test('on a chain shorter than the walk span the floor walk starts at block 0', async () => {
+  const head = 120n;
+  const boundary = 100n;
+  const landed = 50n;
+  const reads: bigint[] = [];
+  const reader: TronReader = {
+    getTransactionInfoSolidity: async () => null,
+    getNowBlockSolidity: async () => {
+      throw new Error('unused');
+    },
+    getBlockSolidity: async (number) => {
+      reads.push(number);
+      if (number > head) return null;
+      return {
+        number,
+        timestamp: BLOCK_95.timestamp + number * SLOT_MS,
+        refSlice: new Uint8Array(8),
+        txids: number === landed ? [INCLUDED_TXID] : [],
+      };
+    },
+  };
+  const window = {
+    ...REFERENCED_95,
+    refBlockHash: new Uint8Array(8).fill(0xee),
+    expiration: BLOCK_95.timestamp + boundary * SLOT_MS,
+  };
+  assert.deepEqual(
+    await new TronSolidityView(reader, head).verdict(INCLUDED_TXID, window),
+    { kind: 'included' }
+  );
+  reads.length = 0;
+  assert.deepEqual(
+    await new TronSolidityView(reader, head).verdict(ABSENT_TXID, window),
+    { kind: 'absent', boundary }
+  );
+  assert.ok(reads.includes(0n));
+});
+
+test('an unreadable block inside the floor walk defers the verdict, never reads as empty', async () => {
+  const hiddenBlock = LATE_BOUNDARY - 1_000n;
+  const probe = nileReader(LATE_HEAD);
+  await new TronSolidityView(probe, LATE_HEAD).firstAtOrAfter(LATE_EXPIRATION);
+  assert.ok(
+    !probe.blockReads.includes(hiddenBlock),
+    'the boundary search reads the hidden block'
+  );
+
+  const window = {
+    ...REFERENCED_95,
+    refBlockHash: new Uint8Array(8).fill(0xee),
+    expiration: LATE_EXPIRATION,
+  };
+  const inner = nileReader(LATE_HEAD);
+  let hidden = true;
+  const reader: TronReader = {
+    ...inner,
+    getBlockSolidity: async (number) =>
+      hidden && number === hiddenBlock ? null : inner.getBlockSolidity(number),
+  };
+  const { watcher, attestations } = recordingWatcher(reader);
+  watcher.watch(watchFor(ABSENT_TXID, { window }));
+  await watcher.tick();
+  assert.deepEqual(attestations, []);
+  assert.equal(watcher.pendingRequestIds().length, 1);
+
+  hidden = false;
+  await watcher.tick();
+  assert.deepEqual(attestations, [
+    { kind: 'unviable', blockHeight: LATE_BOUNDARY, output: '' },
+  ]);
+});
+
+test('the expiry walk matches a txid whatever its 0x prefix or case', async () => {
+  const window = { ...REFERENCED_95, expiration: BLOCK_96.timestamp };
+  assert.deepEqual(
+    await new TronSolidityView(nileReader(71_896_100n), 71_896_100n).verdict(
+      '0x' + INCLUDED_TXID.toUpperCase(),
+      window
+    ),
+    { kind: 'included' }
+  );
+});
+
+test('the solidity cache keeps each transaction its own membership', async () => {
+  const head = 71_896_100n;
+  const cache = new TronSolidityCache();
+  const window = { ...REFERENCED_95, expiration: BLOCK_96.timestamp };
+  assert.deepEqual(
+    await new TronSolidityView(nileReader(head), head, cache).verdict(
+      ABSENT_TXID,
+      window
+    ),
+    { kind: 'absent', boundary: 71_896_096n }
+  );
+  assert.deepEqual(
+    await new TronSolidityView(nileReader(head), head, cache).verdict(
+      INCLUDED_TXID,
+      window
+    ),
+    { kind: 'included' }
   );
 });
 
