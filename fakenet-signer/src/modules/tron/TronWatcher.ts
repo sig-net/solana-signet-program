@@ -204,8 +204,12 @@ export class TronWatcher {
         );
         continue;
       }
+      const reason =
+        verdict.kind === 'unresolved'
+          ? 'its TaPoS reference does not resolve'
+          : 'without inclusion';
       console.log(
-        `TronWatcher: ${watch.requestId} (txid ${watch.txid}) window closed without inclusion; ` +
+        `TronWatcher: ${watch.requestId} (txid ${watch.txid}) window closed, ${reason}; ` +
           `attesting unviable at boundary ${verdict.boundary}`
       );
       await this.post(watch, 'unviable', verdict.boundary);
