@@ -100,8 +100,16 @@ export class TronClient implements TronReader {
   private readonly apiKey?: string;
   private readonly requestTimeoutMs: number;
 
+  // Drop trailing slashes without a regex: `/\/+$/` is polynomial on a
+  // run of slashes, which CodeQL flags on config-controlled input.
+  private static stripTrailingSlashes(value: string): string {
+    let end = value.length;
+    while (end > 0 && value[end - 1] === '/') end--;
+    return value.slice(0, end);
+  }
+
   constructor(config: TronClientConfig) {
-    this.endpoint = config.endpoint.replace(/\/+$/, '');
+    this.endpoint = TronClient.stripTrailingSlashes(config.endpoint);
     this.apiKey = config.apiKey;
     this.requestTimeoutMs = config.requestTimeoutMs ?? CONFIG.RPC_TIMEOUT_MS;
   }

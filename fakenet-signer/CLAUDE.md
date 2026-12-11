@@ -121,11 +121,11 @@ fakenet's signed error response). So:
 
 ## Tron requests: admission and watcher
 
-A Midnight request record with `txParamType` `tronTriggerSmartContract`
-(`executionDest` `tron:728126428`) is handled so:
+A Midnight request record with `txParamType` tron (`executionDest`
+`tron:mainnet`) is handled so:
 
 - Refuse it before signing (no signature, no attestation, parked for good)
-  when its key version is not 2, when its output schema fails the same check as an EVM request's
+  when its output schema fails the same check as an EVM request's
   (`outputSchemaRejection`). The validity window is never a ground for
   refusal: any `expiration` is signed and watched.
 - Sign sha256 of the TriggerSmartContract raw whose owner is the derived
