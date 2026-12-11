@@ -175,6 +175,7 @@ export class SignetRequestFeed {
       }
       const request = lookupSignetRequestAt(
         raw,
+        pointer.callerAddress,
         pointer.requestsPath,
         pointer.requestId
       );

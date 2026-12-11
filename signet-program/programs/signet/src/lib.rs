@@ -149,7 +149,7 @@ pub mod chain_signatures {
     ///
     /// * `payload` - 32-byte data to sign (typically a transaction hash)
     /// * `key_version` - MPC key version to use
-    /// * `path` - Derivation path for the user's key (e.g., `"my_wallet"`), outside the reserved `bidirectional/` prefix
+    /// * `path` - Derivation path for the user's key, any string (e.g., `"my_wallet"`)
     /// * `algo` - Reserved for future use (pass empty string `""`)
     /// * `dest` - Reserved for future use (pass empty string `""`)
     /// * `params` - Reserved for future use (pass empty string `""`)
@@ -240,18 +240,18 @@ pub mod chain_signatures {
     /// * `serialized_transaction` - serialized unsigned transaction for destination chain
     /// * `caip2_id` - CAIP-2 chain identifier (`"eip155:1"` for Ethereum; the MPC
     ///   picks mainnet or Sepolia from its own deployment)
-    /// * `key_version` - MPC key version to use (at least 1)
-    /// * `path` - Derivation path for signing key, under the reserved `bidirectional/` prefix
+    /// * `key_version` - MPC key version to use: must be `2`, the only version with bidirectional keys
+    /// * `path` - Derivation path for signing key, any string: its key has the `bidirectional` purpose, which a plain [`sign`] request never reaches
     /// * `algo` - Must be `"ECDSA"`
     /// * `dest` - Must be empty (`""`)
     /// * `params` - Must be empty (`""`)
     /// * `program_id` - Callback program ID (reserved for future use)
-    ///
-    /// `key_version`, `algo`, `dest` and `params` enter the request id, so the
-    /// MPC expects exactly the values above: it warns on others today and will
-    /// refuse them.
     /// * `output_deserialization_schema` - serialization schema for parsing destination chain output
     /// * `respond_serialization_schema` - serialization schema for serializing response to source chain
+    ///
+    /// `key_version`, `algo`, `dest` and `params` enter the request id. The MPC
+    /// will refuse any key version but `2`. It warns on other `algo`, `dest` and
+    /// `params` values today and will refuse them.
     ///
     /// # Emits
     ///
@@ -739,8 +739,9 @@ pub struct SignatureErrorEvent {
 ///
 /// # Signature Verification
 ///
-/// The signature is computed over `keccak256(request_id || serialized_output)` using
-/// the special derivation path `"solana response key"`. See module-level docs for
+/// The signature is computed over `keccak256(request_id || serialized_output)` with
+/// the sender's attestation key, derived under the `attestation` purpose from the
+/// sender alone, with no path. See module-level docs for
 /// verification procedure.
 ///
 /// # Security Warning
