@@ -119,10 +119,10 @@ fakenet's signed error response). So:
   path that skips it silently turns every replacement of its requests into
   an unanswered request.
 
-## Tron requests: admission and watcher
+## Tron requests: follow the MPC's admission, and the watcher
 
-A Midnight request record with `txParamType` `tronTriggerSmartContract`
-(`executionDest` `tron:728126428`) is handled so:
+A Midnight request record with `txParamType` tron (`executionDest`
+`tron:728126428`) is handled so:
 
 - Refuse it before signing (no signature, no attestation, parked for good)
   when its key version is not 2, when its output schema fails the same check as an EVM request's
