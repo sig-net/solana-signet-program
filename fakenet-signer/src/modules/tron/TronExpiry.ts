@@ -8,8 +8,7 @@ export interface TronTxWindow {
 
 export type TronExpiryVerdict =
   | { kind: 'included' }
-  | { kind: 'absent'; boundary: bigint }
-  | { kind: 'unresolved'; boundary: bigint };
+  | { kind: 'absent'; boundary: bigint };
 
 export const MAX_WALK_SPAN = 28_800n;
 
@@ -57,8 +56,7 @@ export class TronSolidityView {
   constructor(
     private readonly reader: TronReader,
     private readonly head: bigint,
-    private readonly cache: TronSolidityCache = new TronSolidityCache(),
-    readonly spanCap: bigint = MAX_WALK_SPAN
+    private readonly cache: TronSolidityCache = new TronSolidityCache()
   ) {}
 
   private async header(number: bigint): Promise<BlockHeader | null> {
@@ -122,35 +120,26 @@ export class TronSolidityView {
     return lo;
   }
 
-  /** Resolves to null when the solidified chain holds no block matching the TaPoS reference within the walk span. */
-  async refBlockStart(
-    window: TronTxWindow,
-    boundary: bigint
-  ): Promise<bigint | null> {
+  /** The in-window block matching the TaPoS reference, else the floor of the window, so a reference that does not resolve widens the walk and never settles it. */
+  async walkStart(window: TronTxWindow, boundary: bigint): Promise<bigint> {
     const residue = BigInt(
       ((window.refBlockBytes[0] ?? 0) << 8) | (window.refBlockBytes[1] ?? 0)
     );
     const floor = boundary > MAX_WALK_SPAN ? boundary - MAX_WALK_SPAN : 0n;
     const back = ((boundary % 65_536n) + 65_536n - residue) % 65_536n;
     const candidate = boundary - back;
-    if (candidate < floor) return null;
+    if (candidate < floor) return floor;
     const header = await this.requireHeader(candidate);
-    return bytesEqual(header.refSlice, window.refBlockHash) ? candidate : null;
+    return bytesEqual(header.refSlice, window.refBlockHash) ? candidate : floor;
   }
 
-  /** Rejects only when a read fails or the span exceeds the cap, both of which a later pass may get past. */
+  /** Absent only once every block of the walk has been read, and rejects on any failed read so that a later pass decides. */
   async verdict(
     txid: string,
     window: TronTxWindow
   ): Promise<TronExpiryVerdict> {
     const boundary = await this.firstAtOrAfter(window.expiration);
-    const start = await this.refBlockStart(window, boundary);
-    if (start === null) return { kind: 'unresolved', boundary };
-    if (boundary - start > this.spanCap) {
-      throw new Error(
-        `packable span ${start}..=${boundary} exceeds the ${this.spanCap}-block walk cap`
-      );
-    }
+    const start = await this.walkStart(window, boundary);
     const id = txid.replace(/^0x/, '').toLowerCase();
     for (let number = start; number <= boundary; number++) {
       if (await this.contains(id, number)) return { kind: 'included' };
