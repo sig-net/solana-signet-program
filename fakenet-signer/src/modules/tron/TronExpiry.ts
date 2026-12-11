@@ -8,7 +8,8 @@ export interface TronTxWindow {
 
 export type TronExpiryVerdict =
   | { kind: 'included' }
-  | { kind: 'absent'; boundary: bigint };
+  | { kind: 'absent'; boundary: bigint }
+  | { kind: 'unresolved'; boundary: bigint };
 
 export const MAX_WALK_SPAN = 28_800n;
 
@@ -121,33 +122,30 @@ export class TronSolidityView {
     return lo;
   }
 
-  async refBlockStart(window: TronTxWindow, boundary: bigint): Promise<bigint> {
+  /** Resolves to null when the solidified chain holds no block matching the TaPoS reference within the walk span. */
+  async refBlockStart(
+    window: TronTxWindow,
+    boundary: bigint
+  ): Promise<bigint | null> {
     const residue = BigInt(
       ((window.refBlockBytes[0] ?? 0) << 8) | (window.refBlockBytes[1] ?? 0)
     );
     const floor = boundary > MAX_WALK_SPAN ? boundary - MAX_WALK_SPAN : 0n;
     const back = ((boundary % 65_536n) + 65_536n - residue) % 65_536n;
     const candidate = boundary - back;
-    const unresolved = () =>
-      new Error(`TaPoS reference unresolved within ${floor}..=${boundary}`);
-    if (candidate < floor) throw unresolved();
-    if (
-      !bytesEqual(
-        (await this.requireHeader(candidate)).refSlice,
-        window.refBlockHash
-      )
-    ) {
-      throw unresolved();
-    }
-    return candidate;
+    if (candidate < floor) return null;
+    const header = await this.requireHeader(candidate);
+    return bytesEqual(header.refSlice, window.refBlockHash) ? candidate : null;
   }
 
+  /** Rejects only when a read fails or the span exceeds the cap, both of which a later pass may get past. */
   async verdict(
     txid: string,
     window: TronTxWindow
   ): Promise<TronExpiryVerdict> {
     const boundary = await this.firstAtOrAfter(window.expiration);
     const start = await this.refBlockStart(window, boundary);
+    if (start === null) return { kind: 'unresolved', boundary };
     if (boundary - start > this.spanCap) {
       throw new Error(
         `packable span ${start}..=${boundary} exceeds the ${this.spanCap}-block walk cap`

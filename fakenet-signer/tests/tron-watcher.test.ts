@@ -320,22 +320,42 @@ test('the expiry walk finds the boundary and inclusion over recorded Nile blocks
   );
 });
 
-test('the expiry walk defers on a lying reference, a span past the cap, or nothing solidified past the window', async () => {
+test('an unresolved reference is a verdict at the boundary: a lying hash, or a residue whose block falls outside the span', async () => {
   const head = 71_896_100n;
   const window = { ...REFERENCED_95, expiration: BLOCK_96.timestamp };
-  await assert.rejects(
-    new TronSolidityView(nileReader(head), head).verdict(ABSENT_TXID, {
-      ...window,
-      refBlockHash: new Uint8Array(8).fill(0xee),
-    }),
-    /TaPoS reference unresolved/
-  );
+  for (const reference of [
+    { refBlockHash: new Uint8Array(8).fill(0xee) },
+    { refBlockBytes: Uint8Array.from([0x0c, 0x21]) },
+  ]) {
+    assert.deepEqual(
+      await new TronSolidityView(nileReader(head), head).verdict(
+        INCLUDED_TXID,
+        { ...window, ...reference }
+      ),
+      { kind: 'unresolved', boundary: 71_896_096n }
+    );
+  }
+});
+
+test('the expiry walk defers on a span past the cap, an unreadable reference block, or nothing solidified past the window', async () => {
+  const head = 71_896_100n;
+  const window = { ...REFERENCED_95, expiration: BLOCK_96.timestamp };
   await assert.rejects(
     new TronSolidityView(nileReader(head), head, undefined, 0n).verdict(
       ABSENT_TXID,
       window
     ),
     /walk cap/
+  );
+  const inner = nileReader(head);
+  const unreadable: TronReader = {
+    ...inner,
+    getBlockSolidity: async (number) =>
+      number === BLOCK_95.number ? null : inner.getBlockSolidity(number),
+  };
+  await assert.rejects(
+    new TronSolidityView(unreadable, head).verdict(ABSENT_TXID, window),
+    /is absent/
   );
   await assert.rejects(
     new TronSolidityView(nileReader(head), head).verdict(ABSENT_TXID, {
@@ -460,6 +480,49 @@ test('the watcher attests unviable at the first solidified block at or past the 
     { kind: 'unviable', blockHeight: 71_896_096n, output: '' },
   ]);
   assert.deepEqual(watcher.pendingRequestIds(), []);
+});
+
+test('an unresolved reference ends unviable at the boundary with no walk, even for a txid the span includes', async () => {
+  const { watcher, attestations } = recordingWatcher(nileReader(71_896_100n));
+  watcher.watch(
+    watchFor(INCLUDED_TXID, {
+      window: {
+        ...REFERENCED_95,
+        refBlockHash: new Uint8Array(8).fill(0xee),
+        expiration: BLOCK_96.timestamp,
+      },
+    })
+  );
+  await watcher.tick();
+  assert.deepEqual(attestations, [
+    { kind: 'unviable', blockHeight: 71_896_096n, output: '' },
+  ]);
+  assert.deepEqual(watcher.pendingRequestIds(), []);
+});
+
+test('a failed read during the expiry walk defers the watch to the next tick', async () => {
+  const inner = nileReader(71_896_100n);
+  let failing = true;
+  const reader: TronReader = {
+    ...inner,
+    getBlockSolidity: async (number) => {
+      if (failing && number === BLOCK_95.number) {
+        throw new Error('provider unreachable');
+      }
+      return inner.getBlockSolidity(number);
+    },
+  };
+  const { watcher, attestations } = recordingWatcher(reader);
+  watcher.watch(watchFor(ABSENT_TXID));
+  await watcher.tick();
+  assert.deepEqual(attestations, []);
+  assert.equal(watcher.pendingRequestIds().length, 1);
+
+  failing = false;
+  await watcher.tick();
+  assert.deepEqual(attestations, [
+    { kind: 'unviable', blockHeight: 71_896_096n, output: '' },
+  ]);
 });
 
 test('a closed window with inclusion keeps waiting for the receipt', async () => {
