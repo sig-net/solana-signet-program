@@ -271,7 +271,7 @@ const REQUEST: MidnightSigningRequest = {
   outputDeserializationSchema: new TextEncoder().encode(EMPTY_SCHEMA),
   // Its txParams are read only by buildSerializedTransaction, which the tests mock.
   signetRequest: {
-    keyVersion: 1n,
+    keyVersion: 2n,
     sender: contractAddressFromHex('22'.repeat(32)),
     path: new Uint8Array(32),
     algo: 0,

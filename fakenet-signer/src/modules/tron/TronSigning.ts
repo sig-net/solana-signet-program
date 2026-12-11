@@ -2,10 +2,10 @@ import { ethers } from 'ethers';
 import {
   assembleCalldata,
   buildTronRawTransaction,
-  deriveEpsilon,
+  deriveBidirectionalEpsilon,
   isEvmContractCall,
   type SignBidirectionalEvent,
-  type TronTxParams,
+  type TronTriggerSmartContractTxParams,
   tronAddressFromEvm,
   tronTransactionId,
 } from '@sig-net/midnight';
@@ -39,7 +39,7 @@ export function tronExpiryRejection(
 
 export function tronRequestRejection(
   request: Pick<
-    SignBidirectionalEvent<TronTxParams>,
+    SignBidirectionalEvent<TronTriggerSmartContractTxParams>,
     'outputDeserializationSchema' | 'txParams'
   >,
   sourceBlockTimeSeconds: bigint | undefined
@@ -54,19 +54,19 @@ export function tronRequestRejection(
 }
 
 export function tronIsContractCall(
-  txParams: Pick<TronTxParams, 'calldata'>
+  txParams: Pick<TronTriggerSmartContractTxParams, 'calldata'>
 ): boolean {
   return isEvmContractCall(assembleCalldata(txParams.calldata));
 }
 
 export function signTronRequest(
-  txParams: TronTxParams,
+  txParams: TronTriggerSmartContractTxParams,
   predecessor: string,
   pathHex: string,
   mpcRootKey: string
 ): SignedTronRequest {
   const derivedPrivateKey = CryptoUtils.deriveSigningKeyFromEpsilon(
-    deriveEpsilon(predecessor, pathHex),
+    deriveBidirectionalEpsilon(predecessor, pathHex),
     mpcRootKey
   );
   const signingKey = new ethers.SigningKey(derivedPrivateKey);
