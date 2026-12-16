@@ -645,6 +645,16 @@ export type ChainSignatures = {
       name: 'missingInstructionSysvar';
       msg: 'Missing instruction sysvar';
     },
+    {
+      code: 6007;
+      name: 'reservedPath';
+      msg: 'Path reserved for the response key below key version 2';
+    },
+    {
+      code: 6008;
+      name: 'unsupportedKeyVersion';
+      msg: 'Bidirectional requests need key version 2 or later';
+    },
   ];
   types: [
     {

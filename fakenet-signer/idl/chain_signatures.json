@@ -974,6 +974,16 @@
       "code": 6006,
       "name": "MissingInstructionSysvar",
       "msg": "Missing instruction sysvar"
+    },
+    {
+      "code": 6007,
+      "name": "ReservedPath",
+      "msg": "Path reserved for the response key below key version 2"
+    },
+    {
+      "code": 6008,
+      "name": "UnsupportedKeyVersion",
+      "msg": "Bidirectional requests need key version 2 or later"
     }
   ],
   "types": [

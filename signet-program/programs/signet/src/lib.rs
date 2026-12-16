@@ -149,7 +149,8 @@ pub mod chain_signatures {
     ///
     /// * `payload` - 32-byte data to sign (typically a transaction hash)
     /// * `key_version` - MPC key version to use
-    /// * `path` - Derivation path for the user's key, any string (e.g., `"my_wallet"`)
+    /// * `path` - Derivation path for the user's key, any string (e.g., `"my_wallet"`),
+    ///   except [`LEGACY_RESPONSE_KEY_PATH`] below key version 2
     /// * `algo` - Reserved for future use (pass empty string `""`)
     /// * `dest` - Reserved for future use (pass empty string `""`)
     /// * `params` - Reserved for future use (pass empty string `""`)
@@ -157,6 +158,11 @@ pub mod chain_signatures {
     /// # Emits
     ///
     /// * [`SignatureRequestedEvent`]
+    ///
+    /// # Errors
+    ///
+    /// * [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit
+    /// * [`ChainSignaturesError::ReservedPath`] - [`LEGACY_RESPONSE_KEY_PATH`] below key version 2
     ///
     /// # Example
     ///
@@ -195,6 +201,8 @@ pub mod chain_signatures {
             payer.lamports() >= program_state.signature_deposit,
             ChainSignaturesError::InsufficientDeposit
         );
+
+        check_sign_key_path(key_version, &path)?;
 
         let transfer_instruction = anchor_lang::system_program::Transfer {
             from: payer,
@@ -249,9 +257,9 @@ pub mod chain_signatures {
     /// * `output_deserialization_schema` - serialization schema for parsing destination chain output
     /// * `respond_serialization_schema` - serialization schema for serializing response to source chain
     ///
-    /// `key_version`, `algo`, `dest` and `params` enter the request id. The MPC
-    /// will refuse any key version but `2`. It warns on other `algo`, `dest` and
-    /// `params` values today and will refuse them.
+    /// `key_version`, `algo`, `dest` and `params` enter the request id. This program
+    /// refuses key versions below `2`, the MPC any key version but `2`. The MPC warns
+    /// on other `algo`, `dest` and `params` values today and will refuse them.
     ///
     /// # Emits
     ///
@@ -261,6 +269,7 @@ pub mod chain_signatures {
     ///
     /// * [`ChainSignaturesError::InvalidTransaction`] - Empty transaction data
     /// * [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit
+    /// * [`ChainSignaturesError::UnsupportedKeyVersion`] - Key version below `2`
     pub fn sign_bidirectional(
         ctx: Context<SignBidirectional>,
         serialized_transaction: Vec<u8>,
@@ -292,6 +301,8 @@ pub mod chain_signatures {
             !serialized_transaction.is_empty(),
             ChainSignaturesError::InvalidTransaction
         );
+
+        check_bidirectional_key_version(key_version)?;
 
         let transfer_instruction = anchor_lang::system_program::Transfer {
             from: payer,
@@ -806,4 +817,52 @@ pub enum ChainSignaturesError {
     InvalidTransaction,
     #[msg("Missing instruction sysvar")]
     MissingInstructionSysvar,
+    #[msg("Path reserved for the response key below key version 2")]
+    ReservedPath,
+    #[msg("Bidirectional requests need key version 2 or later")]
+    UnsupportedKeyVersion,
+}
+
+/// First MPC key version with bidirectional and attestation keys.
+pub const MIN_BIDI_KEY_VERSION: u32 = 2;
+
+/// Plain path of the attestation key below [`MIN_BIDI_KEY_VERSION`]: a plain request
+/// on it would get a response signature.
+pub const LEGACY_RESPONSE_KEY_PATH: &str = "solana response key";
+
+fn check_sign_key_path(key_version: u32, path: &str) -> Result<()> {
+    require!(
+        key_version >= MIN_BIDI_KEY_VERSION || path != LEGACY_RESPONSE_KEY_PATH,
+        ChainSignaturesError::ReservedPath
+    );
+    Ok(())
+}
+
+fn check_bidirectional_key_version(key_version: u32) -> Result<()> {
+    require!(
+        key_version >= MIN_BIDI_KEY_VERSION,
+        ChainSignaturesError::UnsupportedKeyVersion
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod key_version_tests {
+    use super::*;
+
+    #[test]
+    fn plain_requests_cannot_reach_the_legacy_response_key() {
+        assert!(check_sign_key_path(0, LEGACY_RESPONSE_KEY_PATH).is_err());
+        assert!(check_sign_key_path(1, LEGACY_RESPONSE_KEY_PATH).is_err());
+        assert!(check_sign_key_path(1, "solana response key").is_err());
+        assert!(check_sign_key_path(2, LEGACY_RESPONSE_KEY_PATH).is_ok());
+        assert!(check_sign_key_path(1, "my_wallet").is_ok());
+    }
+
+    #[test]
+    fn bidirectional_requests_need_key_version_2() {
+        assert!(check_bidirectional_key_version(0).is_err());
+        assert!(check_bidirectional_key_version(1).is_err());
+        assert!(check_bidirectional_key_version(2).is_ok());
+    }
 }
