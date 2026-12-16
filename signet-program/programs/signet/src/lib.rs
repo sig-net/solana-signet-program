@@ -854,6 +854,7 @@ mod key_version_tests {
     fn plain_requests_cannot_reach_the_legacy_response_key() {
         assert!(check_sign_key_path(0, LEGACY_RESPONSE_KEY_PATH).is_err());
         assert!(check_sign_key_path(1, LEGACY_RESPONSE_KEY_PATH).is_err());
+        assert!(check_sign_key_path(1, "solana response key").is_err());
         assert!(check_sign_key_path(2, LEGACY_RESPONSE_KEY_PATH).is_ok());
         assert!(check_sign_key_path(1, "my_wallet").is_ok());
     }

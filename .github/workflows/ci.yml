@@ -76,6 +76,10 @@ jobs:
           anchor --version
           anchor test
 
+      - name: Run program unit tests
+        working-directory: signet-program
+        run: cargo test -p chain-signatures-solana-program --lib
+
       - name: Run type check
         working-directory: signet-program
         run: yarn run typecheck
