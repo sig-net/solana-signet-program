@@ -248,7 +248,7 @@ pub mod chain_signatures {
     /// * `serialized_transaction` - serialized unsigned transaction for destination chain
     /// * `caip2_id` - CAIP-2 chain identifier (`"eip155:1"` for Ethereum; the MPC
     ///   picks mainnet or Sepolia from its own deployment)
-    /// * `key_version` - MPC key version to use: `2` or later, the versions with bidirectional keys
+    /// * `key_version` - MPC key version to use: must be `2`, the only version with bidirectional keys
     /// * `path` - Derivation path for signing key, any string: its key has the `bidirectional` purpose, which a plain [`sign`] request never reaches
     /// * `algo` - Must be `"ECDSA"`
     /// * `dest` - Must be empty (`""`)
@@ -258,8 +258,8 @@ pub mod chain_signatures {
     /// * `respond_serialization_schema` - serialization schema for serializing response to source chain
     ///
     /// `key_version`, `algo`, `dest` and `params` enter the request id. This program
-    /// refuses key versions below `2`. The MPC warns on other `algo`, `dest` and
-    /// `params` values today and will refuse them.
+    /// refuses key versions below `2`, the MPC any key version but `2`. The MPC warns
+    /// on other `algo`, `dest` and `params` values today and will refuse them.
     ///
     /// # Emits
     ///
