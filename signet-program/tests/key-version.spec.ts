@@ -4,15 +4,17 @@ import { testSetup } from '../test-utils/testSetup.js';
 import { createSignArgs } from '../test-utils/signingUtils.js';
 
 const expectError = async (call: Promise<string>, code: string) => {
+  let error: Error | undefined;
   try {
     await call;
-    assert.fail(`Should have thrown ${code}`);
-  } catch (error) {
-    assert.ok(
-      error.message.includes(code),
-      `Expected ${code}, got: ${error.message}`
-    );
+  } catch (e) {
+    error = e;
   }
+  assert.ok(error, `Should have thrown ${code}`);
+  assert.ok(
+    error.message.includes(code),
+    `Expected ${code}, got: ${error.message}`
+  );
 };
 
 describe('Key Version Guards', () => {
