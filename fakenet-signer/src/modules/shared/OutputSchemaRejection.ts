@@ -26,8 +26,14 @@ export function outputSchemaRejection(
       unsupported.map((field) => `'${field.name}' (${field.type})`).join(', ')
     );
   }
-  if (!isContractCall && respondOutputWidth(outputDeserializationSchema) > 0) {
+  if (
+    !isContractCall &&
+    respondOutputWidth(outputDeserializationSchema) > EMPTY_RESPOND_OUTPUT_WIDTH
+  ) {
     return 'a plain transfer returns nothing, but the output schema declares return values';
   }
   return undefined;
 }
+
+/** The width of an empty schema's respond output: the version bytes alone. */
+const EMPTY_RESPOND_OUTPUT_WIDTH = respondOutputWidth([]);

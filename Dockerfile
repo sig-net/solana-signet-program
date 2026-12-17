@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node.js 22 and Yarn (@midnight-ntwrk/midnight-js requires node >= 22)
+# Install Node.js 22 and Yarn (@midnightntwrk/midnight-js requires node >= 22)
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y nodejs \
     && npm install -g yarn@1.22.22
