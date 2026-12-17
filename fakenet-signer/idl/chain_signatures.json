@@ -2,7 +2,7 @@
   "address": "SigMcRMjKfnC7RDG5q4yUMZM1s5KJ9oYTPP4NmJRDRw",
   "metadata": {
     "name": "chain_signatures",
-    "version": "0.4.1",
+    "version": "0.4.3",
     "spec": "0.1.0",
     "description": "Chain signatures program for cross-chain signing on Solana",
     "repository": "https://github.com/sig-net/signet-solana-program"
@@ -52,6 +52,38 @@
               }
             ]
           }
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [],
@@ -270,6 +302,38 @@
         {
           "name": "responder",
           "signer": true
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
         }
       ],
       "args": [
@@ -360,8 +424,10 @@
         "# Arguments",
         "",
         "* `payload` - 32-byte data to sign (typically a transaction hash)",
-        "* `key_version` - MPC key version to use",
-        "* `path` - Derivation path for the user's key, any string (e.g., `\"my_wallet\"`)",
+        "* `key_version` - MPC key version to use: `2`, which `@sig-net/signet.js` 0.7.0 and later",
+        "derive; the MPC is retiring versions 0 and 1",
+        "* `path` - Derivation path for the user's key, any string (e.g., `\"my_wallet\"`),",
+        "except [`LEGACY_RESPONSE_KEY_PATH`] below key version 2",
         "* `algo` - Reserved for future use (pass empty string `\"\"`)",
         "* `dest` - Reserved for future use (pass empty string `\"\"`)",
         "* `params` - Reserved for future use (pass empty string `\"\"`)",
@@ -370,13 +436,18 @@
         "",
         "* [`SignatureRequestedEvent`]",
         "",
+        "# Errors",
+        "",
+        "* [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit",
+        "* [`ChainSignaturesError::ReservedPath`] - [`LEGACY_RESPONSE_KEY_PATH`] below key version 2",
+        "",
         "# Example",
         "",
         "```typescript,ignore",
         "await program.methods",
         ".sign(",
         "Array.from(txHash),  // [u8; 32] payload to sign",
-        "0,                    // key_version",
+        "2,                    // key_version",
         "\"my_wallet\",          // path (derivation path)",
         "\"\",                   // algo (reserved, pass empty string)",
         "\"\",                   // dest (reserved, pass empty string)",
@@ -514,18 +585,25 @@
         "3. MPC observes execution via light client",
         "4. MPC returns execution result via [`respond_bidirectional`]",
         "",
+        "Chain-agnostic lifecycle reference: <https://docs.sig.network/architecture/sign-bidirectional>",
+        "",
         "# Arguments",
         "",
         "* `serialized_transaction` - serialized unsigned transaction for destination chain",
-        "* `caip2_id` - CAIP-2 chain identifier (e.g., `\"eip155:1\"` for Ethereum mainnet)",
+        "* `caip2_id` - CAIP-2 chain identifier (`\"eip155:1\"` for Ethereum; the MPC",
+        "picks mainnet or Sepolia from its own deployment)",
         "* `key_version` - MPC key version to use: must be `2`, the only version with bidirectional keys",
         "* `path` - Derivation path for signing key, any string: its key has the `bidirectional` purpose, which a plain [`sign`] request never reaches",
-        "* `algo` - Reserved for future use (pass empty string `\"\"`)",
-        "* `dest` - Reserved for future use (pass empty string `\"\"`)",
-        "* `params` - Reserved for future use (pass empty string `\"\"`)",
+        "* `algo` - Must be `\"ECDSA\"`",
+        "* `dest` - Must be empty (`\"\"`)",
+        "* `params` - Must be empty (`\"\"`)",
         "* `program_id` - Callback program ID (reserved for future use)",
         "* `output_deserialization_schema` - serialization schema for parsing destination chain output",
         "* `respond_serialization_schema` - serialization schema for serializing response to source chain",
+        "",
+        "`key_version`, `algo`, `dest` and `params` enter the request id. This program",
+        "refuses key versions below `2`, the MPC any key version but `2`. The MPC warns",
+        "on other `algo`, `dest` and `params` values today and will refuse them.",
         "",
         "# Emits",
         "",
@@ -534,7 +612,8 @@
         "# Errors",
         "",
         "* [`ChainSignaturesError::InvalidTransaction`] - Empty transaction data",
-        "* [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit"
+        "* [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit",
+        "* [`ChainSignaturesError::UnsupportedKeyVersion`] - Key version below `2`"
       ],
       "discriminator": [
         21,
@@ -665,6 +744,81 @@
         {
           "name": "respond_serialization_schema",
           "type": "bytes"
+        }
+      ]
+    },
+    {
+      "name": "update_chain_id",
+      "docs": [
+        "Update the CAIP-2 chain identifier.",
+        "",
+        "# Admin Only",
+        "",
+        "This instruction is restricted to the program administrator and is **not intended",
+        "for application developers**. It is used for program maintenance.",
+        "",
+        "# Arguments",
+        "",
+        "* `new_chain_id` - New CAIP-2 chain identifier",
+        "",
+        "# Emits",
+        "",
+        "* [`ChainIdUpdatedEvent`]"
+      ],
+      "discriminator": [
+        108,
+        204,
+        68,
+        170,
+        57,
+        233,
+        92,
+        230
+      ],
+      "accounts": [
+        {
+          "name": "program_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109,
+                  45,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "program_state"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "new_chain_id",
+          "type": "string"
         }
       ]
     },
@@ -848,6 +1002,19 @@
   ],
   "events": [
     {
+      "name": "ChainIdUpdatedEvent",
+      "discriminator": [
+        200,
+        90,
+        188,
+        155,
+        99,
+        98,
+        0,
+        182
+      ]
+    },
+    {
       "name": "DepositUpdatedEvent",
       "discriminator": [
         215,
@@ -1024,6 +1191,32 @@
                 32
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ChainIdUpdatedEvent",
+      "docs": [
+        "Emitted when the admin updates the CAIP-2 chain identifier via",
+        "[`chain_signatures::update_chain_id`]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "old_chain_id",
+            "docs": [
+              "Previous chain identifier."
+            ],
+            "type": "string"
+          },
+          {
+            "name": "new_chain_id",
+            "docs": [
+              "New chain identifier."
+            ],
+            "type": "string"
           }
         ]
       }
@@ -1284,21 +1477,21 @@
           {
             "name": "algo",
             "docs": [
-              "Signing algorithm (e.g., \"secp256k1\")."
+              "Signing algorithm; `\"ECDSA\"`."
             ],
             "type": "string"
           },
           {
             "name": "dest",
             "docs": [
-              "Response destination identifier."
+              "Response destination identifier; empty."
             ],
             "type": "string"
           },
           {
             "name": "params",
             "docs": [
-              "Additional JSON parameters."
+              "Additional parameters; empty."
             ],
             "type": "string"
           },

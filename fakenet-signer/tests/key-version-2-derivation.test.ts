@@ -4,7 +4,13 @@ import { ethers } from 'ethers';
 import { CryptoUtils } from '../src/modules/CryptoUtils';
 import { EthereumMonitor } from '../src/modules/ethereum/EthereumMonitor';
 import { ChainSignatureServer } from '../src/server/ChainSignatureServer';
-import type { ServerConfig, SignBidirectionalEvent } from '../src/types';
+import type {
+  ServerConfig,
+  SignatureRequestedEvent,
+  SignatureResponse,
+  SignBidirectionalEvent,
+} from '../src/types';
+import { PublicKey } from '@solana/web3.js';
 
 // Computed by the MPC's derive_epsilon at sig-net/mpc commit b8a1744e (the v2-vectors probe).
 const ROOT_SECRET_KEY =
@@ -195,4 +201,95 @@ test('handleSignBidirectional signs a key version 2 request with the MPC bidirec
     recorded.mock.calls[0]?.arguments[0]?.from,
     ethers.computeAddress('0x' + BIDIRECTIONAL.expectedChildPublicKey)
   );
+});
+
+const PLAIN_EVENT: SignatureRequestedEvent = {
+  sender: new PublicKey(SENDER),
+  payload: Array.from({ length: 32 }, (_, i) => i + 1),
+  keyVersion: 2,
+  deposit: 0n,
+  chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+  path: PATH,
+  algo: '',
+  dest: '',
+  params: '',
+  feePayer: null,
+};
+
+function serverPostingTo(
+  responses: SignatureResponse[][]
+): ChainSignatureServer {
+  const server = new ChainSignatureServer(CONFIG);
+  // A stand-in for the Solana program the signature is posted to.
+  server['connection'] = {} as never;
+  server['wallet'] = { publicKey: 'responder' } as never;
+  server['program'] = {
+    methods: {
+      respond: (_ids: number[][], signatures: SignatureResponse[]) => {
+        responses.push(signatures);
+        return { accounts: () => ({ rpc: async () => 'tx' }) };
+      },
+    },
+  } as never;
+  return server;
+}
+
+test('handleSignatureRequest signs a key version 2 request with the MPC plain key', async (t) => {
+  t.mock.method(console, 'log', () => undefined);
+  const responses: SignatureResponse[][] = [];
+
+  await serverPostingTo(responses)['handleSignatureRequest'](PLAIN_EVENT);
+
+  const signature = responses[0]?.[0];
+  assert.ok(signature);
+  const signer = ethers.SigningKey.recoverPublicKey(
+    Uint8Array.from(PLAIN_EVENT.payload),
+    {
+      r: ethers.hexlify(Uint8Array.from(signature.bigR.x)),
+      s: ethers.hexlify(Uint8Array.from(signature.s)),
+      v: 27 + signature.recoveryId,
+    }
+  );
+  // keccak256 of SENDER's key version 2 plain path for PATH, mod n (cast keccak).
+  const expected = CryptoUtils.deriveSigningKeyFromEpsilon(
+    0x2d38d414c4823bf6af5bca38aa6979b5663bcae0a0ff283ef34635c0371248a9n,
+    ROOT_SECRET_KEY
+  );
+  assert.equal(signer, new ethers.SigningKey(expected).publicKey);
+});
+
+for (const keyVersion of [0, 1, 3]) {
+  test(`handleSignatureRequest drops a plain request at key version ${keyVersion} unsigned`, async (t) => {
+    t.mock.method(console, 'log', () => undefined);
+    const warned = t.mock.method(console, 'warn', () => undefined);
+    const responses: SignatureResponse[][] = [];
+
+    await serverPostingTo(responses)['handleSignatureRequest']({
+      ...PLAIN_EVENT,
+      keyVersion,
+    });
+
+    assert.equal(responses.length, 0);
+    assert.ok(
+      warned.mock.calls.some((call) =>
+        String(call.arguments[0]).includes(
+          `key version ${keyVersion} is not supported`
+        )
+      )
+    );
+  });
+}
+
+test('handleSignatureRequest leaves a request it fails to sign to the retry path', async (t) => {
+  t.mock.method(console, 'log', () => undefined);
+  t.mock.method(CryptoUtils, 'derivePlainSigningKey', async () => {
+    throw new Error('derivation failed');
+  });
+  const responses: SignatureResponse[][] = [];
+
+  await assert.rejects(
+    serverPostingTo(responses)['handleSignatureRequest'](PLAIN_EVENT),
+    { message: 'derivation failed' }
+  );
+  assert.equal(responses.length, 0);
 });

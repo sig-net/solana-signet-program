@@ -46,7 +46,7 @@ export function createSignArgs(
       if (i === 1) return offset; // Second byte for test iteration/offset
       return (i + offset) % 256; // Remaining bytes with pattern
     }),
-    keyVersion: 1,
+    keyVersion: 2,
     path: pathSuffix
       ? `test-${testType.toLowerCase()}-path-${pathSuffix}`
       : `test-${testType.toLowerCase()}-path`,

@@ -4,10 +4,11 @@ import { SignatureResponse } from '../types';
 import * as ecc from 'tiny-secp256k1';
 
 export class CryptoUtils {
-  static derivePlainEpsilon(requester: string, path: string): bigint {
-    const derivationPath = `${CONFIG.EPSILON_DERIVATION_PREFIX}:${CONFIG.SOLANA_CAIP2_ID}:${requester}:${path}`;
-    const hash = ethers.keccak256(ethers.toUtf8Bytes(derivationPath));
-    return BigInt(hash);
+  /** Throws the MPC's refusal for a plain request at any key version but 2. */
+  static assertPlainKeyVersion(keyVersion: unknown): void {
+    if (keyVersion !== 2) {
+      throw new Error(`key version ${String(keyVersion)} is not supported`);
+    }
   }
 
   /** Throws the MPC's refusal for a bidirectional request at any key version but 2. */
@@ -26,6 +27,12 @@ export class CryptoUtils {
   static deriveBidirectionalEpsilon(sender: string, path: string): bigint {
     return this.hashDerivationPath(
       `${CONFIG.DERIVATION_PREFIX}:2:bidirectional:${CONFIG.SOLANA_CAIP2_ID}:${sender}:${path}`
+    );
+  }
+
+  static derivePlainKeyVersion2Epsilon(sender: string, path: string): bigint {
+    return this.hashDerivationPath(
+      `${CONFIG.DERIVATION_PREFIX}:2:plain:${CONFIG.SOLANA_CAIP2_ID}:${sender}:${path}`
     );
   }
 
@@ -50,16 +57,18 @@ export class CryptoUtils {
     return BigInt(hash);
   }
 
+  /** The key version 2 key the MPC signs a Solana plain request with; throws its refusal for others. */
   static async derivePlainSigningKey(
     path: string,
     predecessor: string,
-    basePrivateKey: string
+    basePrivateKey: string,
+    keyVersion: number
   ): Promise<string> {
-    const epsilon = this.derivePlainEpsilon(predecessor, path);
-    const privateKeyBigInt = BigInt(basePrivateKey);
-    const derivedPrivateKey =
-      (privateKeyBigInt + epsilon) % BigInt(CONFIG.SECP256K1_N);
-    return '0x' + derivedPrivateKey.toString(16).padStart(64, '0');
+    this.assertPlainKeyVersion(keyVersion);
+    return this.deriveSigningKeyFromEpsilon(
+      this.derivePlainKeyVersion2Epsilon(predecessor, path),
+      basePrivateKey
+    );
   }
 
   static deriveBidirectionalSigningKey(
