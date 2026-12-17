@@ -13,7 +13,11 @@ import {
   type MidnightSigningRequest,
 } from '../src/modules/MidnightMonitor';
 import { ChainSignatureServer } from '../src/server/ChainSignatureServer';
-import type { PendingTransaction, ServerConfig } from '../src/types';
+import {
+  TransactionFailureReason,
+  type PendingTransaction,
+  type ServerConfig,
+} from '../src/types';
 
 const CONFIG: ServerConfig = {
   disableSolana: true,
@@ -34,12 +38,14 @@ const UINT256_SCHEMA = '[{"name":"amount","type":"uint256"}]';
 const TRANSFER_CALLDATA = '0x';
 const CONTRACT_CALLDATA = '0xa9059cbb00';
 const abi = ethers.AbiCoder.defaultAbiCoder();
+const VERSION_BYTES = '0000';
 
 // The trace and output schema each case feeds the fakenet, and what it
 // attests. A `callFrame` of undefined means the transaction must not be
-// traced at all. The attested bytes are the Borsh struct the schema derives:
-// one member per field in order, a bool as one byte, a uint256 as its 32
-// little-endian bytes, an address as 20 bytes and bytesN as N bytes.
+// traced at all. The attested bytes are Midnight's serialisation of the struct
+// the schema derives: the two version bytes, then one member per field in
+// order, a bool as one byte, a uint256 as its 32 little-endian bytes, an
+// address as 20 bytes and bytesN as N bytes.
 const CASES: {
   name: string;
   calldata: string;
@@ -49,11 +55,11 @@ const CASES: {
   error?: RegExp;
 }[] = [
   {
-    name: 'a plain transfer under an empty schema is not traced and attests an empty output',
+    name: 'a plain transfer under an empty schema is not traced and attests the two version bytes alone',
     calldata: TRANSFER_CALLDATA,
     callFrame: undefined,
     outputSchema: EMPTY_SCHEMA,
-    attested: '0x',
+    attested: '0x' + VERSION_BYTES,
   },
   {
     name: 'a plain transfer under a non-empty schema is refused',
@@ -72,7 +78,7 @@ const CASES: {
         '0x0000000000000000000000000000000000000000000000000102030405060708',
     },
     outputSchema: UINT256_SCHEMA,
-    attested: '0x0807060504030201' + '00'.repeat(24),
+    attested: '0x' + VERSION_BYTES + '0807060504030201' + '00'.repeat(24),
   },
   {
     name: 'a uint256 at its maximum is attested without narrowing',
@@ -82,7 +88,7 @@ const CASES: {
       output: abi.encode(['uint256'], [(1n << 256n) - 1n]),
     },
     outputSchema: UINT256_SCHEMA,
-    attested: '0x' + 'ff'.repeat(32),
+    attested: '0x' + VERSION_BYTES + 'ff'.repeat(32),
   },
   {
     name: 'a multi-field return packs one struct member per field in schema order',
@@ -93,7 +99,7 @@ const CASES: {
     },
     outputSchema:
       '[{"name":"success","type":"bool"},{"name":"amount","type":"uint256"}]',
-    attested: '0x01' + '05' + '00'.repeat(31),
+    attested: '0x' + VERSION_BYTES + '01' + '05' + '00'.repeat(31),
   },
   {
     name: 'address and fixed bytes are attested as their wire bytes',
@@ -104,21 +110,21 @@ const CASES: {
     },
     outputSchema:
       '[{"name":"who","type":"address"},{"name":"tag","type":"bytes4"}]',
-    attested: '0x' + '11'.repeat(20) + 'deadbeef',
+    attested: '0x' + VERSION_BYTES + '11'.repeat(20) + 'deadbeef',
   },
   {
-    name: 'a void call under an empty schema attests an empty output',
+    name: 'a void call under an empty schema attests the two version bytes alone',
     calldata: CONTRACT_CALLDATA,
     callFrame: { type: 'CALL', output: '0x' },
     outputSchema: EMPTY_SCHEMA,
-    attested: '0x',
+    attested: '0x' + VERSION_BYTES,
   },
   {
-    name: 'a void call whose frame has no output attests an empty output',
+    name: 'a void call whose frame has no output attests the two version bytes alone',
     calldata: CONTRACT_CALLDATA,
     callFrame: { type: 'CALL' },
     outputSchema: EMPTY_SCHEMA,
-    attested: '0x',
+    attested: '0x' + VERSION_BYTES,
   },
   {
     // The monitor's own decode refuses the empty return data first, so the
@@ -243,6 +249,57 @@ for (const [index, row] of CASES.entries()) {
       result.status,
       row.attested === undefined && !row.error ? 'pending' : 'success'
     );
+  });
+}
+
+// A failed or unviable outcome attests no execution, so its output carries
+// no version bytes even under the empty schema whose executed call attests them.
+for (const [reason, kind] of [
+  [TransactionFailureReason.Reverted, OutputKind.failed],
+  [TransactionFailureReason.Replaced, OutputKind.unviable],
+  [TransactionFailureReason.InputsSpent, OutputKind.unviable],
+] as const) {
+  test(`Midnight ${reason} outcome: the attested output stays empty`, async (t) => {
+    const attestations: { output: string; kind: OutputKind }[] = [];
+    t.mock.method(
+      MidnightMonitor.prototype,
+      'signAndBroadcastResponse',
+      async (
+        _requestId: Uint8Array,
+        serializedOutput: Uint8Array,
+        _sender: string,
+        _blockHeight: bigint,
+        outputKind: OutputKind
+      ) => {
+        attestations.push({
+          output: ethers.hexlify(serializedOutput),
+          kind: outputKind,
+        });
+      }
+    );
+    const txHash = ethers.zeroPadValue('0xff', 32);
+    const txInfo: PendingTransaction = {
+      txHash,
+      requestId: REQUEST_ID,
+      caip2Id: 'eip155:1',
+      outputDeserializationSchema: Buffer.from(EMPTY_SCHEMA),
+      fromAddress: ADDRESS,
+      nonce: 7,
+      signedAtBlock: 100,
+      checkCount: 0,
+      namespace: 'eip155',
+      prevouts: [],
+      sender: 'unused',
+      source: 'midnight',
+    };
+
+    await new ChainSignatureServer(CONFIG)['handleFailedTransaction'](
+      txHash,
+      txInfo,
+      { reason, blockHeight: 150n }
+    );
+
+    assert.deepEqual(attestations, [{ output: '0x', kind }]);
   });
 }
 
