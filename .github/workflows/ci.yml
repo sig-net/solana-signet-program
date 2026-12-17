@@ -35,6 +35,10 @@ jobs:
         working-directory: fakenet-signer
         run: yarn build
 
+      - name: Run fakenet-signer tests
+        working-directory: fakenet-signer
+        run: yarn test
+
       - name: Run lint
         working-directory: signet-program
         run: yarn run lint
