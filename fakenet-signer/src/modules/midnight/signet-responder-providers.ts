@@ -10,17 +10,17 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { CompiledContract } from '@midnight-ntwrk/compact-js/effect';
-import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import { CompiledContract } from '@midnightntwrk/compact-js/effect';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-private-state-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
   createLedger9MidnightProvider,
   createLedger9WalletProvider,
   type MidnightProvider,
   type WalletProvider,
-} from '@midnight-ntwrk/midnight-js/types';
+} from '@midnightntwrk/midnight-js/types';
 import type { WalletFacade } from '@midnightntwrk/wallet-sdk-facade';
 import {
   Contract,
