@@ -18,7 +18,6 @@ import {
   requestIdHex,
   SignetEventName,
   type SignetEventSource,
-  type SignetMiscEvent,
   type SignetPublicStateSource,
 } from '@sig-net/midnight';
 
@@ -26,14 +25,7 @@ type Pointer = {
   callerAddress: string;
   requestsPath: number[];
   requestId: RequestIdHex;
-  blockTimestamp?: Date;
 };
-
-function eventBlockTimestamp(event: SignetMiscEvent): Date | undefined {
-  return 'blockTimestamp' in event && event.blockTimestamp instanceof Date
-    ? event.blockTimestamp
-    : undefined;
-}
 
 /**
  * A request discovered through a notification event and read from the named
@@ -48,7 +40,6 @@ export interface ResolvedSignetRequest {
   /** The request id the record is stored under in `callerAddress`'s index. */
   requestId: RequestIdHex;
   request: AnySignBidirectionalEvent;
-  blockTimestamp?: Date;
 }
 
 /** Everything a {@link SignetRequestFeed} needs. */
@@ -117,7 +108,6 @@ export class SignetRequestFeed {
           callerAddress: notification.callerAddress,
           requestsPath: notification.requestsPath,
           requestId: requestIdHex(post.requestId),
-          blockTimestamp: eventBlockTimestamp(event),
         };
       } catch (error) {
         console.warn(
@@ -187,7 +177,6 @@ export class SignetRequestFeed {
         callerAddress: pointer.callerAddress,
         requestId: pointer.requestId,
         request,
-        blockTimestamp: pointer.blockTimestamp,
       });
     }
     return out;

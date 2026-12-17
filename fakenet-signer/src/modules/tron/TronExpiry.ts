@@ -56,8 +56,7 @@ export class TronSolidityView {
   constructor(
     private readonly reader: TronReader,
     private readonly head: bigint,
-    private readonly cache: TronSolidityCache = new TronSolidityCache(),
-    readonly spanCap: bigint = MAX_WALK_SPAN
+    private readonly cache: TronSolidityCache = new TronSolidityCache()
   ) {}
 
   private async header(number: bigint): Promise<BlockHeader | null> {
@@ -121,38 +120,26 @@ export class TronSolidityView {
     return lo;
   }
 
-  async refBlockStart(window: TronTxWindow, boundary: bigint): Promise<bigint> {
+  /** The in-window block matching the TaPoS reference, else the floor of the window. */
+  async walkStart(window: TronTxWindow, boundary: bigint): Promise<bigint> {
     const residue = BigInt(
       ((window.refBlockBytes[0] ?? 0) << 8) | (window.refBlockBytes[1] ?? 0)
     );
     const floor = boundary > MAX_WALK_SPAN ? boundary - MAX_WALK_SPAN : 0n;
     const back = ((boundary % 65_536n) + 65_536n - residue) % 65_536n;
     const candidate = boundary - back;
-    const unresolved = () =>
-      new Error(`TaPoS reference unresolved within ${floor}..=${boundary}`);
-    if (candidate < floor) throw unresolved();
-    if (
-      !bytesEqual(
-        (await this.requireHeader(candidate)).refSlice,
-        window.refBlockHash
-      )
-    ) {
-      throw unresolved();
-    }
-    return candidate;
+    if (candidate < floor) return floor;
+    const header = await this.requireHeader(candidate);
+    return bytesEqual(header.refSlice, window.refBlockHash) ? candidate : floor;
   }
 
+  /** Absent only once every block of the walk has been read, and rejects on any failed read so that a later pass decides. */
   async verdict(
     txid: string,
     window: TronTxWindow
   ): Promise<TronExpiryVerdict> {
     const boundary = await this.firstAtOrAfter(window.expiration);
-    const start = await this.refBlockStart(window, boundary);
-    if (boundary - start > this.spanCap) {
-      throw new Error(
-        `packable span ${start}..=${boundary} exceeds the ${this.spanCap}-block walk cap`
-      );
-    }
+    const start = await this.walkStart(window, boundary);
     const id = txid.replace(/^0x/, '').toLowerCase();
     for (let number = start; number <= boundary; number++) {
       if (await this.contains(id, number)) return { kind: 'included' };

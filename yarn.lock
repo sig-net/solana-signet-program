@@ -1544,30 +1544,30 @@
     "@noble/curves" "~1.9.2"
     "@noble/hashes" "~1.8.0"
 
-"@sig-net/midnight-responder@0.27.0-rc.9":
-  version "0.27.0-rc.9"
-  resolved "https://registry.yarnpkg.com/@sig-net/midnight-responder/-/midnight-responder-0.27.0-rc.9.tgz#c4f0a35adfea4be9dff2206d1f377cf5a1d6ba8b"
-  integrity sha512-3srHxwPQQEH4ZVC5YZ8va1QE/18KBAjULHnZIiZHlTsv+XBAsUsQcWDk4Z/tkyoD8LeAVHrxgpBRL6uoGm8vnA==
+"@sig-net/midnight-responder@0.27.0-rc.10":
+  version "0.27.0-rc.10"
+  resolved "https://registry.yarnpkg.com/@sig-net/midnight-responder/-/midnight-responder-0.27.0-rc.10.tgz#2407ba97d5c2dd087d68241627b0cda2f5dee327"
+  integrity sha512-FvcyA/D7bW151JNiKE+mzxCH+DVtTfPjejmPnr09vG3yBwxNxHG1dJRfdLhaywvCyKIOlAtDzFXJni0KQentiQ==
   dependencies:
     "@midnight-ntwrk/compact-runtime" "0.21.0"
     "@midnight-ntwrk/midnight-js" "5.0.0"
 
-"@sig-net/midnight-serde@0.27.0-rc.9", "@sig-net/midnight-serde@^0.27.0-rc.9":
-  version "0.27.0-rc.9"
-  resolved "https://registry.yarnpkg.com/@sig-net/midnight-serde/-/midnight-serde-0.27.0-rc.9.tgz#1f10407fd1a2876770f10423befd73b068f6af81"
-  integrity sha512-bItkR7TZLwgJ5f7HWIlmF4hACacxCXdt7hwgSMJ4GPjdLSuMXAzQttUEQdCF5QFDlCoxzdVOj1Ddmg3B31yjvQ==
+"@sig-net/midnight-serde@0.27.0-rc.10", "@sig-net/midnight-serde@^0.27.0-rc.10":
+  version "0.27.0-rc.10"
+  resolved "https://registry.yarnpkg.com/@sig-net/midnight-serde/-/midnight-serde-0.27.0-rc.10.tgz#6c721bc02835c262056aa0e7b1a758614a4bc258"
+  integrity sha512-bGlaZJ4L2RXXmEb4uE34N7FH8slCU8omaT0iMvtJWJ4JGSBQ9Gm3mlfv6jeXPT3IpLm3BS4qUuDKGnYtMPFWiA==
   dependencies:
     borsh "2.0.0"
 
-"@sig-net/midnight@0.27.0-rc.9":
-  version "0.27.0-rc.9"
-  resolved "https://registry.yarnpkg.com/@sig-net/midnight/-/midnight-0.27.0-rc.9.tgz#519f00680f82de54b8dd84790b7a13ad5adc6e96"
-  integrity sha512-gS7a9wbPJRMY6Se2q4cfouVeVa/kDrWgljx5P5LbU5xK0xIH5aGh+tQ/+mHm+RSA5zqRw1xw0vXy2S83ccBUpA==
+"@sig-net/midnight@0.27.0-rc.10":
+  version "0.27.0-rc.10"
+  resolved "https://registry.yarnpkg.com/@sig-net/midnight/-/midnight-0.27.0-rc.10.tgz#f01bb3e7f44887945767c598aeb6f714e9570639"
+  integrity sha512-+XOvb0Cb2RE2f/QlJf0yqEWG6yxWpnqgFNIoDAt/hIxiDmGmwjWEqliTCgWWUqsa5yHgdIQUPhjAnM9evM04lA==
   dependencies:
     "@midnight-ntwrk/compact-runtime" "0.21.0"
     "@midnight-ntwrk/midnight-js-types" "5.0.0"
     "@noble/curves" "^2.2.0"
-    "@sig-net/midnight-serde" "^0.27.0-rc.9"
+    "@sig-net/midnight-serde" "^0.27.0-rc.10"
     ethers "^6.17.0"
 
 "@solana/buffer-layout@^4.0.1":
