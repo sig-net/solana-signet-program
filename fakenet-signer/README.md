@@ -434,7 +434,7 @@ Parses Solana CPI events emitted via Anchor's `emit_cpi!` macro:
 
 Handles cryptographic operations:
 
-- **Epsilon Derivation**: for plain requests, `epsilon = keccak256(prefix, chain_id, requester, path)`. A bidirectional request is signed with the key version 2 `bidirectional` key of its sender and path and attested with the key version 2 `attestation` key of its sender, and one at another key version is dropped with the MPC's refusal
+- **Epsilon Derivation**: a Solana plain request is signed with the key version 2 `plain` key of its requester and path, and one at another key version is dropped with the refusal the MPC gives once sig-net/mpc#1924 ships (`key version N is not supported`). A bidirectional request is signed with the key version 2 `bidirectional` key of its sender and path and attested with the key version 2 `attestation` key of its sender, and one at another key version is dropped with the MPC's refusal
 - **Key Derivation**: `derived_key = (root_key + epsilon) % secp256k1_n`
 - **Signature Formatting**: Converts ECDSA signatures to Solana format
 
@@ -549,7 +549,12 @@ interface ServerConfig {
 ```typescript
 // Crypto utilities
 import { CryptoUtils } from 'fakenet-signer';
-await CryptoUtils.derivePlainSigningKey(path, predecessor, basePrivateKey);
+await CryptoUtils.derivePlainSigningKey(
+  path,
+  predecessor,
+  basePrivateKey,
+  keyVersion
+);
 CryptoUtils.deriveBidirectionalSigningKey(
   path,
   sender,

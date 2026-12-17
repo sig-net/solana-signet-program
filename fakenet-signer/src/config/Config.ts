@@ -1,6 +1,4 @@
 export const CONFIG = {
-  // Key version 1 plain derivation, despite the "v2.0.0" in its text.
-  EPSILON_DERIVATION_PREFIX: 'sig.network v2.0.0 epsilon derivation',
   // The Substrate handlers' comma scheme: the signet pallet derives
   // counterparty addresses with this exact prefix, so change it only together
   // with the pallet.

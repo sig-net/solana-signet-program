@@ -1489,10 +1489,20 @@ export class ChainSignatureServer {
     this.log(`🔑 Request ID: ${requestId}`);
 
     this.log(`🔗 CryptoUtils: derivePlainSigningKey...`);
+    // A refused request is dropped: a throw would reach handleSignatureError, which retries it.
+    try {
+      CryptoUtils.assertPlainKeyVersion(event.keyVersion);
+    } catch (error) {
+      console.warn(
+        `⛔ Sign ${requestId} refused: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
+    }
     const derivedPrivateKey = await CryptoUtils.derivePlainSigningKey(
       event.path,
       event.sender.toString(),
-      this.config.mpcRootKey
+      this.config.mpcRootKey,
+      event.keyVersion
     );
     this.log(`✓ CryptoUtils: derivePlainSigningKey done`);
 
