@@ -6,7 +6,7 @@
 // sibling of the real MPC's Rust indexer (sig-net/mpc,
 // chain-signatures/chain-midnight).
 
-import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { ContractState } from '@midnightntwrk/compact-runtime-v1';
 import {
   type AnySignBidirectionalEvent,
   decodeSignBidirectionalEventNotificationPayload,
