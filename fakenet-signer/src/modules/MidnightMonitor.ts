@@ -57,12 +57,12 @@ import {
   secp256k1PublicKeyOf,
   signatureToSignatureRespondedEvent,
 } from '@sig-net/midnight/testing';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { PublicDataProvider } from '@midnight-ntwrk/midnight-js-types';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { PublicDataProvider } from '@midnightntwrk/midnight-js-types';
 import {
   findDeployedContract,
   type FoundContract,
-} from '@midnight-ntwrk/midnight-js/contracts';
+} from '@midnightntwrk/midnight-js/contracts';
 import type { WalletFacade } from '@midnightntwrk/wallet-sdk-facade';
 import {
   SIGNET_RESPONDER_PRIVATE_STATE_ID,

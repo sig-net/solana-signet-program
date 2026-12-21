@@ -152,6 +152,7 @@ const BOOL_SCHEMA = new TextEncoder().encode(
   '[{"name":"success","type":"bool"}]'
 );
 const EMPTY = new Uint8Array(0);
+const VERSION_BYTES = [0, 0];
 
 function abiBool(value: boolean): Uint8Array {
   const word = new Uint8Array(32);
@@ -166,7 +167,7 @@ test('a Tron success attests contractResult[0] serialised as an EVM output, a fa
       BOOL_SCHEMA,
       true
     ),
-    { kind: 'executed', output: Uint8Array.from([0]) }
+    { kind: 'executed', output: Uint8Array.from([...VERSION_BYTES, 0]) }
   );
   assert.deepEqual(
     tronExecutionOutcome(
@@ -174,7 +175,7 @@ test('a Tron success attests contractResult[0] serialised as an EVM output, a fa
       BOOL_SCHEMA,
       true
     ),
-    { kind: 'executed', output: Uint8Array.from([1]) }
+    { kind: 'executed', output: Uint8Array.from([...VERSION_BYTES, 1]) }
   );
   assert.deepEqual(
     tronExecutionOutcome(
@@ -182,7 +183,7 @@ test('a Tron success attests contractResult[0] serialised as an EVM output, a fa
       EMPTY,
       true
     ),
-    { kind: 'executed', output: EMPTY }
+    { kind: 'executed', output: Uint8Array.from(VERSION_BYTES) }
   );
   assert.deepEqual(
     tronExecutionOutcome(
@@ -190,7 +191,7 @@ test('a Tron success attests contractResult[0] serialised as an EVM output, a fa
       EMPTY,
       true
     ),
-    { kind: 'executed', output: EMPTY }
+    { kind: 'executed', output: Uint8Array.from(VERSION_BYTES) }
   );
   assert.deepEqual(
     tronExecutionOutcome(
@@ -267,7 +268,7 @@ test('only the first contractResult element is the output', () => {
       BOOL_SCHEMA,
       true
     ),
-    { kind: 'executed', output: Uint8Array.from([1]) }
+    { kind: 'executed', output: Uint8Array.from([...VERSION_BYTES, 1]) }
   );
 });
 
@@ -284,7 +285,7 @@ test('the recorded Nile responses parse as the MPC reads them', () => {
   assert.deepEqual(SUCCESS_RECEIPT.contractResult, [abiBool(false)]);
   assert.deepEqual(tronExecutionOutcome(SUCCESS_RECEIPT, BOOL_SCHEMA, true), {
     kind: 'executed',
-    output: Uint8Array.from([0]),
+    output: Uint8Array.from([...VERSION_BYTES, 0]),
   });
   assert.deepEqual(parseTransactionInfo({ id: 'AB' })?.contractResult, []);
   assert.deepEqual(
@@ -527,11 +528,11 @@ function recordingWatcher(reader: TronReader) {
 
 test('the watcher attests a solidified receipt over its verdict at the receipt block', async () => {
   for (const [result, kind, output] of [
-    [{ receiptResult: 'SUCCESS' }, 'executed', '00'],
+    [{ receiptResult: 'SUCCESS' }, 'executed', '000000'],
     [
       { receiptResult: 'SUCCESS', contractResult: [abiBool(true)] },
       'executed',
-      '01',
+      '000001',
     ],
     [{ result: 'FAILED', receiptResult: 'REVERT' }, 'failed', ''],
     [{ result: 'FAILED', receiptResult: 'OUT_OF_ENERGY' }, 'failed', ''],
@@ -742,7 +743,7 @@ test('a closed window with inclusion keeps waiting for the receipt', async () =>
   );
   await watcher.tick();
   assert.deepEqual(attestations, [
-    { kind: 'executed', blockHeight: 71_896_096n, output: '00' },
+    { kind: 'executed', blockHeight: 71_896_096n, output: '000000' },
   ]);
 });
 
