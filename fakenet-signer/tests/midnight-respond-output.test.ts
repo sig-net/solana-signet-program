@@ -379,6 +379,12 @@ const SIGNING_CASES: {
     signed: false,
   },
   {
+    name: 'a plain transfer with a single bool output, the narrowest schema declaring a value',
+    calldata: TRANSFER_CALLDATA,
+    outputSchema: BOOL_SCHEMA,
+    signed: false,
+  },
+  {
     name: 'a contract call with an empty schema',
     calldata: CONTRACT_CALLDATA,
     outputSchema: EMPTY_SCHEMA,
