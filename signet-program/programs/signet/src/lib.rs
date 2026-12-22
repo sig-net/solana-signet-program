@@ -148,7 +148,8 @@ pub mod chain_signatures {
     /// # Arguments
     ///
     /// * `payload` - 32-byte data to sign (typically a transaction hash)
-    /// * `key_version` - MPC key version to use
+    /// * `key_version` - MPC key version to use: `2`, which `@sig-net/signet.js` 0.7.0 and later
+    ///   derive; the MPC is retiring versions 0 and 1
     /// * `path` - Derivation path for the user's key, any string (e.g., `"my_wallet"`),
     ///   except [`LEGACY_RESPONSE_KEY_PATH`] below key version 2
     /// * `algo` - Reserved for future use (pass empty string `""`)
@@ -170,7 +171,7 @@ pub mod chain_signatures {
     /// await program.methods
     ///   .sign(
     ///     Array.from(txHash),  // [u8; 32] payload to sign
-    ///     0,                    // key_version
+    ///     2,                    // key_version
     ///     "my_wallet",          // path (derivation path)
     ///     "",                   // algo (reserved, pass empty string)
     ///     "",                   // dest (reserved, pass empty string)

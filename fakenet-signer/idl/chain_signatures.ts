@@ -5,10 +5,10 @@
  * IDL can be found at `target/idl/chain_signatures.json`.
  */
 export type ChainSignatures = {
-  address: 'H5tHfpYoEnarrrzcV7sWBcZhiKMvL2aRpUYvb1ydWkwS';
+  address: 'SigMcRMjKfnC7RDG5q4yUMZM1s5KJ9oYTPP4NmJRDRw';
   metadata: {
     name: 'chainSignatures';
-    version: '0.4.0';
+    version: '0.4.3';
     spec: '0.1.0';
     description: 'Chain signatures program for cross-chain signing on Solana';
     repository: 'https://github.com/sig-net/signet-solana-program';
@@ -17,7 +17,11 @@ export type ChainSignatures = {
     {
       name: 'getSignatureDeposit';
       docs: [
-        '* @dev Function to get the current signature deposit amount.\n     * @return The current signature deposit amount.',
+        'Get the current signature deposit amount. View function.',
+        '',
+        '# Returns',
+        '',
+        'Current signature deposit in lamports.',
       ];
       discriminator: [45, 243, 86, 86, 58, 57, 172, 253];
       accounts: [
@@ -46,6 +50,38 @@ export type ChainSignatures = {
             ];
           };
         },
+        {
+          name: 'eventAuthority';
+          pda: {
+            seeds: [
+              {
+                kind: 'const';
+                value: [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121,
+                ];
+              },
+            ];
+          };
+        },
+        {
+          name: 'program';
+        },
       ];
       args: [];
       returns: 'u64';
@@ -53,7 +89,22 @@ export type ChainSignatures = {
     {
       name: 'initialize';
       docs: [
-        '* @dev Function to initialize the program state.\n     * @param signature_deposit The deposit required for signature requests.\n     * @param chain_id The CAIP-2 chain identifier.',
+        'Initialize the program state.',
+        '',
+        '# Admin Only',
+        '',
+        'This instruction is restricted to program deployment and is **not intended',
+        'for application developers**. It can only be called once to set up the program.',
+        '',
+        '# Arguments',
+        '',
+        '* `signature_deposit` - Required deposit in lamports for signature requests',
+        '* `chain_id` - CAIP-2 chain identifier (e.g., "solana:mainnet")',
+        '',
+        '# Accounts',
+        '',
+        '* `program_state` - PDA to store program configuration',
+        '* `admin` - Admin account (becomes program admin)',
       ];
       discriminator: [175, 175, 109, 31, 13, 152, 155, 237];
       accounts: [
@@ -107,7 +158,24 @@ export type ChainSignatures = {
     {
       name: 'respond';
       docs: [
-        '* @dev Function to respond to signature requests.\n     * @param request_ids The array of request IDs.\n     * @param signatures The array of signature responses.',
+        'Respond to signature requests with generated signatures.',
+        '',
+        'Called by MPC responders after signature generation. Supports batched',
+        'requests where each signature is linked to its request via `request_id`.',
+        '',
+        '# Security Note',
+        '',
+        '**Any address can call this function.** Clients must verify signature',
+        'validity off-chain before trusting the response.',
+        '',
+        '# Arguments',
+        '',
+        '* `request_ids` - Array of 32-byte request identifiers',
+        '* `signatures` - Corresponding ECDSA signatures',
+        '',
+        '# Emits',
+        '',
+        '* [`SignatureRespondedEvent`] for each signature',
       ];
       discriminator: [72, 65, 227, 97, 42, 255, 147, 12];
       accounts: [
@@ -172,13 +240,67 @@ export type ChainSignatures = {
     {
       name: 'respondBidirectional';
       docs: [
-        '* @dev Function to finalize bidirectional flow\n     * @param request_id The ID of the signature request to respond to\n     * @param serialized_output output of the previously executed transaction\n     * @param signature ECDSA signature of the serialized output and request_id (keccak256(request_id.concat(serialized_output)))',
+        'Finalize a bidirectional flow with execution results from the destination chain.',
+        '',
+        'Called by MPC responders after observing transaction confirmation on the',
+        'destination chain. The signature proves the authenticity of the output.',
+        '',
+        '# Arguments',
+        '',
+        '* `request_id` - Original 32-byte request identifier',
+        '* `serialized_output` - Serialized execution output per `respond_serialization_schema`',
+        '* `signature` - ECDSA signature over `keccak256(request_id || serialized_output)`',
+        '',
+        '# Output Format',
+        '',
+        'For **successful transactions**:',
+        '- Contract call: Serialized return value per schema',
+        '- Simple transfer: Empty success indicator',
+        '',
+        'For **failed transactions**:',
+        '- Magic prefix `0xdeadbeef` followed by failure indicator',
+        '',
+        '# Emits',
+        '',
+        '* [`RespondBidirectionalEvent`]',
       ];
       discriminator: [138, 0, 45, 246, 236, 211, 109, 81];
       accounts: [
         {
           name: 'responder';
           signer: true;
+        },
+        {
+          name: 'eventAuthority';
+          pda: {
+            seeds: [
+              {
+                kind: 'const';
+                value: [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121,
+                ];
+              },
+            ];
+          };
+        },
+        {
+          name: 'program';
         },
       ];
       args: [
@@ -205,7 +327,26 @@ export type ChainSignatures = {
     {
       name: 'respondError';
       docs: [
-        '* @dev Function to emit signature generation errors.\n     * @param errors The array of signature generation errors.',
+        'Report signature generation errors from the MPC network.',
+        '',
+        '# Warning: Debugging Only',
+        '',
+        'This function is **solely for debugging purposes** and should not be used',
+        'in production or relied upon for any business logic. Error events are',
+        'informational only and are not cryptographically verified.',
+        '',
+        '# Security Note',
+        '',
+        '**Any address can call this function.** Do not rely on error events',
+        'for business logic decisions.',
+        '',
+        '# Arguments',
+        '',
+        '* `errors` - Array of error responses with request IDs and messages',
+        '',
+        '# Emits',
+        '',
+        '* [`SignatureErrorEvent`] for each error',
       ];
       discriminator: [3, 170, 41, 132, 72, 184, 252, 69];
       accounts: [
@@ -230,7 +371,46 @@ export type ChainSignatures = {
     {
       name: 'sign';
       docs: [
-        '* @dev Function to request a signature.\n     * @param payload The payload to be signed.\n     * @param key_version The version of the key used for signing.\n     * @param path The derivation path for the user account.\n     * @param algo The algorithm used for signing.\n     * @param dest The response destination.\n     * @param params Additional parameters.',
+        'Request a signature from the MPC network on a 32-byte payload.',
+        '',
+        'The payload is typically a transaction hash that needs to be signed.',
+        'The MPC network will respond with a signature via [`respond`].',
+        '',
+        '# Arguments',
+        '',
+        '* `payload` - 32-byte data to sign (typically a transaction hash)',
+        '* `key_version` - MPC key version to use: `2`, which `@sig-net/signet.js` 0.7.0 and later',
+        'derive; the MPC is retiring versions 0 and 1',
+        '* `path` - Derivation path for the user\'s key, any string (e.g., `"my_wallet"`),',
+        'except [`LEGACY_RESPONSE_KEY_PATH`] below key version 2',
+        '* `algo` - Reserved for future use (pass empty string `""`)',
+        '* `dest` - Reserved for future use (pass empty string `""`)',
+        '* `params` - Reserved for future use (pass empty string `""`)',
+        '',
+        '# Emits',
+        '',
+        '* [`SignatureRequestedEvent`]',
+        '',
+        '# Errors',
+        '',
+        '* [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit',
+        '* [`ChainSignaturesError::ReservedPath`] - [`LEGACY_RESPONSE_KEY_PATH`] below key version 2',
+        '',
+        '# Example',
+        '',
+        '```typescript,ignore',
+        'await program.methods',
+        '.sign(',
+        'Array.from(txHash),  // [u8; 32] payload to sign',
+        '2,                    // key_version',
+        '"my_wallet",          // path (derivation path)',
+        '"",                   // algo (reserved, pass empty string)',
+        '"",                   // dest (reserved, pass empty string)',
+        '""                    // params (reserved, pass empty string)',
+        ')',
+        '.accounts({ ... })',
+        '.rpc();',
+        '```',
       ];
       discriminator: [5, 221, 155, 46, 237, 91, 28, 236];
       accounts: [
@@ -340,7 +520,43 @@ export type ChainSignatures = {
     {
       name: 'signBidirectional';
       docs: [
-        '* @dev Function to initiate bidirectional flow\n     * @param serialized_transaction transaction to be signed\n     * @param caip2_id chain identifier\n     * @param key_version The version of the key used for signing.\n     * @param path The derivation path for the user account.\n     * @param algo The algorithm used for signing.\n     * @param dest The response destination.\n     * @param params Additional parameters.\n     * @param program_id Program ID to callback after execution (not yet enabled).\n     * @param output_deserialization_schema schema for transaction output deserialization\n     * @param respond_serialization_schema serialization schema for respond_bidirectional payload',
+        'Initiate a bidirectional cross-chain transaction with execution result callback.',
+        '',
+        'This is the primary entry point for cross-chain transactions. The flow:',
+        '1. User submits unsigned transaction → MPC signs and responds',
+        '2. User broadcasts to destination chain',
+        '3. MPC observes execution via light client',
+        '4. MPC returns execution result via [`respond_bidirectional`]',
+        '',
+        'Chain-agnostic lifecycle reference: <https://docs.sig.network/architecture/sign-bidirectional>',
+        '',
+        '# Arguments',
+        '',
+        '* `serialized_transaction` - serialized unsigned transaction for destination chain',
+        '* `caip2_id` - CAIP-2 chain identifier (`"eip155:1"` for Ethereum; the MPC',
+        'picks mainnet or Sepolia from its own deployment)',
+        '* `key_version` - MPC key version to use: must be `2`, the only version with bidirectional keys',
+        '* `path` - Derivation path for signing key, any string: its key has the `bidirectional` purpose, which a plain [`sign`] request never reaches',
+        '* `algo` - Must be `"ECDSA"`',
+        '* `dest` - Must be empty (`""`)',
+        '* `params` - Must be empty (`""`)',
+        '* `program_id` - Callback program ID (reserved for future use)',
+        '* `output_deserialization_schema` - serialization schema for parsing destination chain output',
+        '* `respond_serialization_schema` - serialization schema for serializing response to source chain',
+        '',
+        '`key_version`, `algo`, `dest` and `params` enter the request id. This program',
+        'refuses key versions below `2`, the MPC any key version but `2`. The MPC warns',
+        'on other `algo`, `dest` and `params` values today and will refuse them.',
+        '',
+        '# Emits',
+        '',
+        '* [`SignBidirectionalEvent`]',
+        '',
+        '# Errors',
+        '',
+        '* [`ChainSignaturesError::InvalidTransaction`] - Empty transaction data',
+        '* [`ChainSignaturesError::InsufficientDeposit`] - Insufficient deposit',
+        '* [`ChainSignaturesError::UnsupportedKeyVersion`] - Key version below `2`',
       ];
       discriminator: [21, 104, 182, 213, 189, 143, 219, 48];
       accounts: [
@@ -466,9 +682,86 @@ export type ChainSignatures = {
       ];
     },
     {
+      name: 'updateChainId';
+      docs: [
+        'Update the CAIP-2 chain identifier.',
+        '',
+        '# Admin Only',
+        '',
+        'This instruction is restricted to the program administrator and is **not intended',
+        'for application developers**. It is used for program maintenance.',
+        '',
+        '# Arguments',
+        '',
+        '* `new_chain_id` - New CAIP-2 chain identifier',
+        '',
+        '# Emits',
+        '',
+        '* [`ChainIdUpdatedEvent`]',
+      ];
+      discriminator: [108, 204, 68, 170, 57, 233, 92, 230];
+      accounts: [
+        {
+          name: 'programState';
+          writable: true;
+          pda: {
+            seeds: [
+              {
+                kind: 'const';
+                value: [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  97,
+                  109,
+                  45,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                ];
+              },
+            ];
+          };
+        },
+        {
+          name: 'admin';
+          writable: true;
+          signer: true;
+          relations: ['programState'];
+        },
+        {
+          name: 'systemProgram';
+          address: '11111111111111111111111111111111';
+        },
+      ];
+      args: [
+        {
+          name: 'newChainId';
+          type: 'string';
+        },
+      ];
+    },
+    {
       name: 'updateDeposit';
       docs: [
-        '* @dev Function to set the signature deposit amount.\n     * @param new_deposit The new deposit amount.',
+        'Update the required signature deposit amount.',
+        '',
+        '# Admin Only',
+        '',
+        'This instruction is restricted to the program administrator and is **not intended',
+        'for application developers**. It is used for program maintenance.',
+        '',
+        '# Arguments',
+        '',
+        '* `new_deposit` - New deposit amount in lamports',
+        '',
+        '# Emits',
+        '',
+        '* [`DepositUpdatedEvent`]',
       ];
       discriminator: [126, 116, 15, 164, 238, 179, 155, 59];
       accounts: [
@@ -519,7 +812,25 @@ export type ChainSignatures = {
     {
       name: 'withdrawFunds';
       docs: [
-        '* @dev Function to withdraw funds from the program.\n     * @param amount The amount to withdraw.',
+        'Withdraw accumulated funds from the program.',
+        '',
+        '# Admin Only',
+        '',
+        'This instruction is restricted to the program administrator and is **not intended',
+        'for application developers**. It is used for program maintenance.',
+        '',
+        '# Arguments',
+        '',
+        '* `amount` - Amount to withdraw in lamports',
+        '',
+        '# Errors',
+        '',
+        '* [`ChainSignaturesError::InsufficientFunds`] - Program has insufficient balance',
+        '* [`ChainSignaturesError::InvalidRecipient`] - Recipient is zero address',
+        '',
+        '# Emits',
+        '',
+        '* [`FundsWithdrawnEvent`]',
       ];
       discriminator: [241, 36, 29, 111, 208, 31, 104, 217];
       accounts: [
@@ -580,6 +891,10 @@ export type ChainSignatures = {
     },
   ];
   events: [
+    {
+      name: 'chainIdUpdatedEvent';
+      discriminator: [200, 90, 188, 155, 99, 98, 0, 182];
+    },
     {
       name: 'depositUpdatedEvent';
       discriminator: [215, 193, 53, 27, 221, 101, 249, 108];
@@ -659,20 +974,53 @@ export type ChainSignatures = {
   types: [
     {
       name: 'affinePoint';
+      docs: [
+        'A point on the secp256k1 elliptic curve in affine coordinates.',
+        '',
+        'Used to represent the R point in ECDSA signatures.',
+        '',
+        '# Size',
+        '',
+        '64 bytes total (32 bytes x + 32 bytes y)',
+      ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'x';
+            docs: ['X coordinate (big-endian, 32 bytes)'];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'y';
+            docs: ['Y coordinate (big-endian, 32 bytes)'];
             type: {
               array: ['u8', 32];
             };
+          },
+        ];
+      };
+    },
+    {
+      name: 'chainIdUpdatedEvent';
+      docs: [
+        'Emitted when the admin updates the CAIP-2 chain identifier via',
+        '[`chain_signatures::update_chain_id`].',
+      ];
+      type: {
+        kind: 'struct';
+        fields: [
+          {
+            name: 'oldChainId';
+            docs: ['Previous chain identifier.'];
+            type: 'string';
+          },
+          {
+            name: 'newChainId';
+            docs: ['New chain identifier.'];
+            type: 'string';
           },
         ];
       };
@@ -680,17 +1028,20 @@ export type ChainSignatures = {
     {
       name: 'depositUpdatedEvent';
       docs: [
-        '* @dev Emitted when the deposit amount is updated.\n * @param old_deposit The previous deposit amount.\n * @param new_deposit The new deposit amount.',
+        'Emitted when the admin updates the signature deposit via',
+        '[`chain_signatures::update_deposit`].',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'oldDeposit';
+            docs: ['Previous deposit amount in lamports.'];
             type: 'u64';
           },
           {
             name: 'newDeposit';
+            docs: ['New deposit amount in lamports.'];
             type: 'u64';
           },
         ];
@@ -698,17 +1049,20 @@ export type ChainSignatures = {
     },
     {
       name: 'errorResponse';
+      docs: ['Error information for failed signature requests.'];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'requestId';
+            docs: ['Identifier of the failed request'];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'errorMessage';
+            docs: ['Human-readable error description'];
             type: 'string';
           },
         ];
@@ -717,17 +1071,19 @@ export type ChainSignatures = {
     {
       name: 'fundsWithdrawnEvent';
       docs: [
-        '* @dev Emitted when a withdrawal is made.\n * @param amount The amount withdrawn.\n * @param recipient The address of the recipient.',
+        'Emitted when the admin withdraws funds via [`chain_signatures::withdraw_funds`].',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'amount';
+            docs: ['Amount withdrawn in lamports.'];
             type: 'u64';
           },
           {
             name: 'recipient';
+            docs: ['Recipient address.'];
             type: 'pubkey';
           },
         ];
@@ -735,19 +1091,29 @@ export type ChainSignatures = {
     },
     {
       name: 'programState';
+      docs: [
+        'Program configuration state stored in a PDA.',
+        '',
+        'Seeds: `[b"program-state"]`',
+      ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'admin';
+            docs: [
+              'Admin account with permission to update settings and withdraw funds.',
+            ];
             type: 'pubkey';
           },
           {
             name: 'signatureDeposit';
+            docs: ['Required deposit in lamports for signature requests.'];
             type: 'u64';
           },
           {
             name: 'chainId';
+            docs: ['CAIP-2 chain identifier (e.g., "solana:mainnet").'];
             type: 'string';
           },
         ];
@@ -756,27 +1122,64 @@ export type ChainSignatures = {
     {
       name: 'respondBidirectionalEvent';
       docs: [
-        '* @dev Emitted when a read response is received.\n * @param request_id The ID of the request. Must be calculated off-chain.\n * @param responder The address of the responder.\n * @param serialized_output The serialized output.\n * @param signature The signature.',
+        'Emitted when the MPC network returns execution results for a bidirectional',
+        'request via [`chain_signatures::respond_bidirectional`].',
+        '',
+        '# Event Type',
+        '',
+        'Regular event (emitted via `emit!`)',
+        '',
+        '# Output Format',
+        '',
+        '**Successful transactions:**',
+        '- Contract call: Return value serialized per `respond_serialization_schema`',
+        '- Simple transfer: Empty success indicator',
+        '',
+        '**Failed transactions:**',
+        '- Magic prefix `0xdeadbeef` followed by failure indicator',
+        '',
+        '# Signature Verification',
+        '',
+        'The signature is computed over `keccak256(request_id || serialized_output)` with',
+        "the sender's attestation key, derived under the `attestation` purpose from the",
+        'sender alone, with no path. See module-level docs for',
+        'verification procedure.',
+        '',
+        '# Security Warning',
+        '',
+        '**Any address can emit this event.** Clients **must** verify the signature',
+        'before trusting the output.',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'requestId';
+            docs: ['Original request identifier.'];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'responder';
+            docs: [
+              'Address of the MPC responder. Clients must verify the signature was produced by the MPC.',
+            ];
             type: 'pubkey';
           },
           {
             name: 'serializedOutput';
+            docs: [
+              'Serialized execution output per `respond_serialization_schema`.',
+              'Check for `0xdeadbeef` prefix to detect failures.',
+            ];
             type: 'bytes';
           },
           {
             name: 'signature';
+            docs: [
+              'ECDSA signature over `keccak256(request_id || serialized_output)`.',
+            ];
             type: {
               defined: {
                 name: 'signature';
@@ -789,57 +1192,90 @@ export type ChainSignatures = {
     {
       name: 'signBidirectionalEvent';
       docs: [
-        '* @dev Emitted when a sign_bidirectional request is made.\n * @param sender The address of the sender.\n * @param serialized_transaction The serialized transaction to be signed.\n * @param caip2_id The SLIP-44 chain ID.\n * @param key_version The version of the key used for signing.\n * @param deposit The deposit amount.\n * @param path The derivation path for the user account.\n * @param algo The algorithm used for signing.\n * @param dest The response destination.\n * @param params Additional parameters.\n * @param program_id Program ID to callback after execution (not yet enabled).\n * @param output_deserialization_schema Schema for transaction output deserialization.\n * @param respond_serialization_schema Serialization schema for respond_bidirectional payload.',
+        'Emitted when a bidirectional cross-chain request is made via',
+        '[`chain_signatures::sign_bidirectional`].',
+        '',
+        '# Event Type',
+        '',
+        'CPI event (emitted via `emit_cpi!`)',
+        '',
+        '# Usage',
+        '',
+        'The MPC network listens for this event to:',
+        '1. Sign the transaction and call [`chain_signatures::respond`]',
+        '2. Store the pending tx in backlog for observation',
+        '3. Monitor destination chain for confirmation',
+        '4. Call [`chain_signatures::respond_bidirectional`] with results',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'sender';
+            docs: ['Solana address of the requester.'];
             type: 'pubkey';
           },
           {
             name: 'serializedTransaction';
+            docs: [
+              'RLP-encoded unsigned transaction for the destination chain.',
+            ];
             type: 'bytes';
           },
           {
             name: 'caip2Id';
+            docs: [
+              'CAIP-2 chain identifier of the destination (e.g., "eip155:1" for Ethereum).',
+            ];
             type: 'string';
           },
           {
             name: 'keyVersion';
+            docs: ['MPC key version used for signing.'];
             type: 'u32';
           },
           {
             name: 'deposit';
+            docs: ['Deposit amount paid in lamports.'];
             type: 'u64';
           },
           {
             name: 'path';
+            docs: ["Derivation path for the user's signing key."];
             type: 'string';
           },
           {
             name: 'algo';
+            docs: ['Signing algorithm; `"ECDSA"`.'];
             type: 'string';
           },
           {
             name: 'dest';
+            docs: ['Response destination identifier; empty.'];
             type: 'string';
           },
           {
             name: 'params';
+            docs: ['Additional parameters; empty.'];
             type: 'string';
           },
           {
             name: 'programId';
+            docs: ['Callback program ID (reserved for future use).'];
             type: 'pubkey';
           },
           {
             name: 'outputDeserializationSchema';
+            docs: [
+              'Schema for parsing destination chain call output (JSON-encoded).',
+            ];
             type: 'bytes';
           },
           {
             name: 'respondSerializationSchema';
+            docs: [
+              'Schema for serializing response to source chain (JSON-encoded).',
+            ];
             type: 'bytes';
           },
         ];
@@ -847,11 +1283,30 @@ export type ChainSignatures = {
     },
     {
       name: 'signature';
+      docs: [
+        'ECDSA signature in affine point representation.',
+        '',
+        'Compatible with secp256k1 curve operations. Can be converted to',
+        'standard RSV format for use with Ethereum and other chains.',
+        '',
+        '# Size',
+        '',
+        '97 bytes total (64 bytes big_r + 32 bytes s + 1 byte recovery_id)',
+        '',
+        '# Conversion to RSV',
+        '',
+        '```typescript,ignore',
+        "const r = Buffer.from(signature.bigR.x).toString('hex');",
+        "const s = Buffer.from(signature.s).toString('hex');",
+        'const v = signature.recoveryId + 27;',
+        '```',
+      ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'bigR';
+            docs: ['R point of the ECDSA signature (affine coordinates)'];
             type: {
               defined: {
                 name: 'affinePoint';
@@ -860,12 +1315,14 @@ export type ChainSignatures = {
           },
           {
             name: 's';
+            docs: ['s scalar of the signature (32 bytes, big-endian)'];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'recoveryId';
+            docs: ['Recovery ID (0 or 1) for public key recovery'];
             type: 'u8';
           },
         ];
@@ -874,23 +1331,42 @@ export type ChainSignatures = {
     {
       name: 'signatureErrorEvent';
       docs: [
-        '* @dev Emitted when a signature error is received.\n * @notice Any address can emit this event. Do not rely on it for business logic.\n * @param request_id The ID of the request. Must be calculated off-chain.\n * @param responder The address of the responder.\n * @param error The error message.',
+        'Emitted when signature generation fails via [`chain_signatures::respond_error`].',
+        '',
+        '# Warning: Debugging Only',
+        '',
+        'This event is **solely for debugging purposes**. Do not use in production',
+        'or rely upon for any business logic.',
+        '',
+        '# Event Type',
+        '',
+        'Regular event (emitted via `emit!`)',
+        '',
+        '# Security Warning',
+        '',
+        '**Any address can emit this event.** Error events are not cryptographically',
+        'verified and should never be trusted for business logic decisions.',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'requestId';
+            docs: ['Request identifier of the failed request.'];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'responder';
+            docs: [
+              'Address of the MPC responder. Error events are not cryptographically verified.',
+            ];
             type: 'pubkey';
           },
           {
             name: 'error';
+            docs: ['Human-readable error description.'];
             type: 'string';
           },
         ];
@@ -899,51 +1375,69 @@ export type ChainSignatures = {
     {
       name: 'signatureRequestedEvent';
       docs: [
-        '* @dev Emitted when a signature is requested.\n * @param sender The address of the sender.\n * @param payload The payload to be signed.\n * @param key_version The version of the key used for signing.\n * @param deposit The deposit amount.\n * @param chain_id The CAIP-2 ID of the blockchain.\n * @param path The derivation path for the user account.\n * @param algo The algorithm used for signing.\n * @param dest The response destination.\n * @param params Additional parameters.\n * @param fee_payer Optional fee payer account.',
+        'Emitted when a signature is requested via the [`chain_signatures::sign`] instruction.',
+        '',
+        '# Event Type',
+        '',
+        'CPI event (emitted via `emit_cpi!`)',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'sender';
+            docs: ['Solana address of the requester.'];
             type: 'pubkey';
           },
           {
             name: 'payload';
+            docs: [
+              '32-byte payload to be signed (typically a transaction hash).',
+            ];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'keyVersion';
+            docs: ['MPC key version used for signing.'];
             type: 'u32';
           },
           {
             name: 'deposit';
+            docs: ['Deposit amount paid in lamports.'];
             type: 'u64';
           },
           {
             name: 'chainId';
+            docs: [
+              'CAIP-2 chain identifier of this program (e.g., "solana:mainnet").',
+            ];
             type: 'string';
           },
           {
             name: 'path';
+            docs: ["Derivation path for the user's signing key."];
             type: 'string';
           },
           {
             name: 'algo';
+            docs: ['Signing algorithm (e.g., "secp256k1").'];
             type: 'string';
           },
           {
             name: 'dest';
+            docs: ['Response destination chain.'];
             type: 'string';
           },
           {
             name: 'params';
+            docs: ['Additional JSON parameters.'];
             type: 'string';
           },
           {
             name: 'feePayer';
+            docs: ['Optional separate fee payer account.'];
             type: {
               option: 'pubkey';
             };
@@ -954,23 +1448,40 @@ export type ChainSignatures = {
     {
       name: 'signatureRespondedEvent';
       docs: [
-        '* @dev Emitted when a signature response is received.\n * @notice Any address can emit this event. Clients should always verify the validity of the signature.\n * @param request_id The ID of the request. Must be calculated off-chain.\n * @param responder The address of the responder.\n * @param signature The signature response.',
+        'Emitted when the MPC network returns a signature via [`chain_signatures::respond`].',
+        '',
+        '# Event Type',
+        '',
+        'CPI event (emitted via `emit_cpi!`)',
+        '',
+        '# Security Warning',
+        '',
+        '**Any address can emit this event.** Clients **must** verify signature validity',
+        'by recovering the public key and comparing with the expected derived key.',
       ];
       type: {
         kind: 'struct';
         fields: [
           {
             name: 'requestId';
+            docs: [
+              'Request identifier linking this response to the original request.',
+              'Computed as `keccak256(sender || payload || ...)` - see module docs.',
+            ];
             type: {
               array: ['u8', 32];
             };
           },
           {
             name: 'responder';
+            docs: [
+              'Address of the responder. Clients must verify the signature was produced by the MPC.',
+            ];
             type: 'pubkey';
           },
           {
             name: 'signature';
+            docs: ['ECDSA signature in affine point format.'];
             type: {
               defined: {
                 name: 'signature';
